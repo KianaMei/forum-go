@@ -1,0 +1,13 @@
+-keep class com.chunman.nativeapp.data.** { *; }
+-keep class com.chunman.nativeapp.core.LocalHistoryRecord { *; }
+-keep class com.chunman.nativeapp.core.ScrollPositionSnapshot { *; }
+-keep class com.chunman.nativeapp.core.ChunmanTabSnapshot { *; }
+-keep class com.chunman.nativeapp.core.ChunmanTabSnapshot$* { *; }
+-keep class com.chunman.nativeapp.ui.state.*Cache { *; }
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keepattributes Signature, *Annotation*, EnclosingMethod, InnerClasses
+-dontwarn org.jsoup.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**

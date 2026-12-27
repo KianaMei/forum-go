@@ -1,0 +1,3 @@
+-keep class com.forumhub.core.AccountIdentity { *; }
+-keep class com.forumhub.core.HubVaultState { *; }
+-keep class com.forumhub.core.HubSearchItem { *; }

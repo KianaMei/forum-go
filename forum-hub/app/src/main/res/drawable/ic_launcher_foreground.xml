@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left blue wing (SXSY) -->
+    <path
+        android:fillColor="#3A8CE6"
+        android:pathData="M24,34 C34,30 45,33 52,39 L52,75 C44,69 34,67 24,70 Z" />
+    <!-- Right vermilion wing (Chunman) -->
+    <path
+        android:fillColor="#D94B43"
+        android:pathData="M84,34 C74,30 63,33 56,39 L56,75 C64,69 74,67 84,70 Z" />
+    <!-- Center hub node -->
+    <path
+        android:fillColor="#FFFDF9"
+        android:pathData="M54,28 L61,35 L54,42 L47,35 Z" />
+    <!-- Spine bridge -->
+    <path
+        android:fillColor="#E9F0FA"
+        android:pathData="M52,40 L56,40 L56,75 L52,75 Z" />
+    <!-- Inner page accents -->
+    <path
+        android:fillColor="#BFE0FF"
+        android:pathData="M30,45 L46,47 L46,49.5 L30,47.5 Z M30,53 L46,55 L46,57.5 L30,55.5 Z" />
+    <path
+        android:fillColor="#FFD4D1"
+        android:pathData="M62,47 L78,45 L78,47.5 L62,49.5 Z M62,55 L78,53 L78,55.5 L62,57.5 Z" />
+</vector>

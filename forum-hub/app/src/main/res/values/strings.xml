@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Forum Go</string>
+    <string name="shortcut_sxsy_short">尚香书苑</string>
+    <string name="shortcut_sxsy_long">直达尚香书苑</string>
+    <string name="shortcut_chunman_short">春满四合院</string>
+    <string name="shortcut_chunman_long">直达春满四合院</string>
+    <string name="shortcut_search_short">跨站搜索</string>
+    <string name="shortcut_search_long">跨站聚合与本地搜索</string>
+</resources>

@@ -1,0 +1,15 @@
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable,Signature,*Annotation*,EnclosingMethod,InnerClasses
+-keep class com.sxsy.nativeapp.data.** { *; }
+-keep class com.sxsy.nativeapp.core.LocalHistoryRecord { *; }
+-keep class com.sxsy.nativeapp.core.LocalCollectionHistoryRecord { *; }
+-keep class com.sxsy.nativeapp.core.ScrollPositionSnapshot { *; }
+-keep class com.sxsy.nativeapp.core.SxsyTabSnapshot { *; }
+-keep class com.sxsy.nativeapp.core.SxsyTabSnapshot$* { *; }
+-keep class com.sxsy.nativeapp.ui.state.*Cache { *; }
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-dontwarn org.jsoup.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
