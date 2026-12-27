@@ -1,0 +1,38 @@
+# Android / Gradle build artifacts & caches
+.gradle/
+.kotlin/
+build/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local machine & workspace config
+local.properties
+AGENTS.md
+
+# Signing keys & secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env
+.env.*
+
+# Cookies, captures & logs
+*cookie*.txt
+*.cookies
+*.har
+*.log
+captures/
+.cxx/
+.externalNativeBuild/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
