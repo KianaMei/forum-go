@@ -8,6 +8,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NorthEast
+import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
@@ -94,6 +96,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -115,6 +121,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -135,6 +142,7 @@ import com.chunman.nativeapp.ui.components.TonalCircleIconButton
 import com.chunman.nativeapp.ui.components.UserAvatar
 import com.chunman.nativeapp.ui.state.MainTabViewModel
 import com.chunman.nativeapp.ui.theme.rememberAdaptiveWindowInfo
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -949,12 +957,39 @@ fun ThreadDetailScreen(
     }
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val topDoubleTapTracker = remember { DoubleTapTracker() }
+    val scrollToTopJobHolder = remember { mutableStateOf<Job?>(null) }
+
+    fun scrollMainToTop() {
+        scrollToTopJobHolder.value?.cancel()
+        scrollToTopJobHolder.value = scope.launch {
+            launch {
+                val startOffset = scrollBehavior.state.heightOffset
+                if (startOffset != 0f) {
+                    animate(initialValue = startOffset, targetValue = 0f) { value, _ ->
+                        scrollBehavior.state.heightOffset = value
+                    }
+                }
+                scrollBehavior.state.heightOffset = 0f
+                scrollBehavior.state.contentOffset = 0f
+            }
+            mainListState.smoothScrollToTop()
+            scrollBehavior.state.heightOffset = 0f
+            scrollBehavior.state.contentOffset = 0f
+        }
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = if (windowInfo.isExpanded) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
+                modifier = Modifier.observeUnconsumedDoubleTap(
+                    tracker = topDoubleTapTracker,
+                    key1 = mainListState,
+                    key2 = scrollBehavior,
+                    onDoubleTap = ::scrollMainToTop
+                ),
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = if (windowInfo.isExpanded) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surface,
@@ -989,7 +1024,7 @@ fun ThreadDetailScreen(
                 },
                 actions = {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(end = 10.dp)
                     ) {
                         TonalCircleIconButton(
@@ -1007,6 +1042,21 @@ fun ThreadDetailScreen(
                             size = 36.dp,
                             iconSize = 18.dp,
                             onClick = { showReaderSheet = true }
+                        )
+                        TonalCircleIconButton(
+                            icon = Icons.Outlined.OpenInBrowser,
+                            contentDescription = "浏览器打开",
+                            size = 36.dp,
+                            iconSize = 18.dp,
+                            onClick = {
+                                val pageSuffix = if (commentPage > 1) "&page=$commentPage" else ""
+                                val threadUrl = "$base/forum.php?mod=viewthread&tid=$tid$pageSuffix"
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(threadUrl)))
+                                }.onFailure {
+                                    Toast.makeText(context, "无法调用外部浏览器打开", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         )
                     }
                 }
@@ -1033,6 +1083,14 @@ fun ThreadDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .observeUnconsumedDoubleTap(
+                    tracker = topDoubleTapTracker,
+                    key1 = mainListState,
+                    key2 = scrollBehavior,
+                    maxYDp = 32.dp,
+                    enabled = { scrollBehavior.state.collapsedFraction >= 0.5f },
+                    onDoubleTap = ::scrollMainToTop
+                )
         ) {
             when {
                 loading && detail == null -> LoadingView("正在加载并解密正文...")
@@ -1986,6 +2044,8 @@ private fun CommentsPane(
         }
     }
     val floorByPid = remember(comments) { comments.associateBy { it.pid } }
+    val headerScope = rememberCoroutineScope()
+    val headerDoubleTapTracker = remember { DoubleTapTracker() }
 
     // Scroll straight to target pid (same-page or post-findpost cross-page) and auto-expand its tree if nested
     LaunchedEffect(pendingScrollPid, visibleComments, treeMode) {
@@ -2021,6 +2081,12 @@ private fun CommentsPane(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .observeUnconsumedDoubleTap(
+                    tracker = headerDoubleTapTracker,
+                    key1 = listState
+                ) {
+                    headerScope.launch { listState.smoothScrollToTop() }
+                }
                 .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
         ) {
             Text(
@@ -3063,5 +3129,74 @@ private fun formatWordCountShort(count: Int): String {
         String.format(Locale.US, "约%.1f万字", count / 10000.0)
     } else {
         "${count}字"
+    }
+}
+
+private class DoubleTapTracker {
+    private var lastUpTimeMs: Long = 0L
+
+    fun onTap(downTimeMs: Long, upTimeMs: Long, timeoutMs: Long): Boolean {
+        val delta = downTimeMs - lastUpTimeMs
+        if (lastUpTimeMs > 0L && delta in 20L..timeoutMs) {
+            lastUpTimeMs = 0L
+            return true
+        }
+        lastUpTimeMs = upTimeMs
+        return false
+    }
+}
+
+private suspend fun LazyListState.smoothScrollToTop() {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    if (firstVisibleItemIndex > 12) {
+        scrollToItem(12)
+    } else if (firstVisibleItemScrollOffset > 3500) {
+        scrollToItem(firstVisibleItemIndex, 3500)
+    }
+    animateScrollToItem(0)
+}
+
+private fun Modifier.observeUnconsumedDoubleTap(
+    tracker: DoubleTapTracker,
+    key1: Any? = Unit,
+    key2: Any? = Unit,
+    maxYDp: Dp? = null,
+    enabled: () -> Boolean = { true },
+    onDoubleTap: () -> Unit
+): Modifier = pointerInput(tracker, key1, key2) {
+    val touchSlop = viewConfiguration.touchSlop
+    val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+    val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis.coerceAtLeast(350L)
+    val maxYPx = maxYDp?.toPx()
+    awaitPointerEventScope {
+        while (true) {
+            val downEvent = awaitPointerEvent(PointerEventPass.Main)
+            if (downEvent.changes.size != 1) continue
+            val down = downEvent.changes[0]
+            if (!down.changedToDown() || !enabled()) continue
+            if (maxYPx != null && down.position.y > maxYPx) continue
+
+            val downId = down.id
+            val downPos = down.position
+            val downTime = down.uptimeMillis
+            var upTime = -1L
+
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                if (event.changes.any { it.id != downId && it.pressed }) break
+                val change = event.changes.firstOrNull { it.id == downId } ?: break
+                if (change.isConsumed || (change.position - downPos).getDistance() > touchSlop) break
+                if (change.changedToUp()) {
+                    if (change.uptimeMillis - downTime <= longPressTimeout) {
+                        upTime = change.uptimeMillis
+                    }
+                    break
+                }
+            }
+
+            if (upTime >= 0L && tracker.onTap(downTime, upTime, doubleTapTimeout)) {
+                onDoubleTap()
+            }
+        }
     }
 }
