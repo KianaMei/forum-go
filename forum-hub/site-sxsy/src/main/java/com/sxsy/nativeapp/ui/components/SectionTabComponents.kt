@@ -266,6 +266,7 @@ fun PaginationBar(
     hasNext: Boolean,
     loading: Boolean,
     isExpanded: Boolean = false,
+    knownTotal: Boolean = true,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onJumpPage: (Int) -> Unit,
@@ -275,19 +276,24 @@ fun PaginationBar(
     val effectiveTotal = maxOf(totalPages, if (hasNext) safePage + 1 else safePage, 1)
     val canPrev = safePage > 1 && !loading
     val canNext = (hasNext || safePage < totalPages) && !loading
-    val canJump = (effectiveTotal > 1 || safePage > 1) && !loading
+    val canLast = knownTotal && safePage < effectiveTotal && !loading && effectiveTotal > 1
+    val canJump = (effectiveTotal > 1 || safePage > 1 || hasNext) && !loading
     var showJump by remember { mutableStateOf(false) }
 
     if (showJump) {
         CompactJumpToPageDialog(
             currentPage = safePage,
-            totalPages = effectiveTotal,
+            totalPages = if (knownTotal) effectiveTotal else maxOf(effectiveTotal, safePage + 10),
             onDismiss = { showJump = false },
             onJump = { target ->
                 showJump = false
                 onJumpPage(target)
             }
         )
+    }
+
+    val quickSlots = remember(safePage, effectiveTotal, knownTotal) {
+        buildQuickPageSlots(safePage, effectiveTotal, knownTotal)
     }
 
     Surface(
@@ -298,19 +304,74 @@ fun PaginationBar(
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isExpanded && effectiveTotal > 2) {
+            if (quickSlots.size > 1) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    quickSlots.forEach { slot ->
+                        if (slot == -1) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !loading) { showJump = true }
+                            ) {
+                                Text(
+                                    text = "...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else {
+                            val selected = slot == safePage
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !loading && !selected) { onJumpPage(slot) }
+                            ) {
+                                Text(
+                                    text = slot.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         enabled = canPrev,
                         onClick = { onJumpPage(1) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FirstPage,
@@ -318,75 +379,83 @@ fun PaginationBar(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                }
-                TextButton(
-                    enabled = canPrev,
-                    onClick = onPrev,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Text("上一页", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (canJump) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .clickable(enabled = canJump) { showJump = true }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    if (loading) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(13.dp)
+                    TextButton(
+                        enabled = canPrev,
+                        onClick = onPrev,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isExpanded) "上一页" else "上页",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
-                    Text(
-                        text = if (effectiveTotal > 1) "第 $safePage / $effectiveTotal 页" else "第 $safePage 页",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (canJump) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-            }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    enabled = canNext,
-                    onClick = onNext,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (canJump) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(enabled = canJump) { showJump = true }
                 ) {
-                    Text("下一页", style = MaterialTheme.typography.labelLarge)
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        if (loading) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = if (knownTotal && effectiveTotal > 1) {
+                                "第 $safePage / $effectiveTotal 页"
+                            } else {
+                                "第 $safePage 页"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (canJump) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                if (isExpanded && effectiveTotal > 2) {
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        enabled = canNext,
+                        onClick = onNext,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (isExpanded) "下一页" else "下页",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     IconButton(
-                        enabled = canNext && safePage < effectiveTotal,
+                        enabled = canLast,
                         onClick = { onJumpPage(effectiveTotal) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.LastPage,
-                            contentDescription = "末页",
+                            contentDescription = "尾页",
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -394,6 +463,24 @@ fun PaginationBar(
             }
         }
     }
+}
+
+private fun buildQuickPageSlots(current: Int, total: Int, knownTotal: Boolean): List<Int> {
+    if (total <= 1) return listOf(1)
+    if (total <= 6) return (1..total).toList()
+    val out = mutableListOf<Int>()
+    out.add(1)
+    val start = (current - 1).coerceAtLeast(2)
+    val end = (current + 1).coerceAtMost(total - 1)
+    if (start > 2) out.add(-1)
+    for (p in start..end) out.add(p)
+    if (end < total - 1) out.add(-1)
+    if (knownTotal) {
+        out.add(total)
+    } else if (end < total) {
+        out.add(total)
+    }
+    return out
 }
 
 @Composable

@@ -3,13 +3,17 @@ package com.chunman.nativeapp.ui.screens
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,21 +31,30 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -54,6 +67,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -76,15 +90,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.chunman.nativeapp.ChunmanApp
+import com.chunman.nativeapp.core.HistoryStore
+import com.chunman.nativeapp.core.LocalTagRecord
 import com.chunman.nativeapp.data.FollowUserItem
 import com.chunman.nativeapp.data.FollowUsersPage
 import com.chunman.nativeapp.data.FriendListPage
@@ -96,9 +118,14 @@ import com.chunman.nativeapp.data.PmItem
 import com.chunman.nativeapp.data.PmMessageItem
 import com.chunman.nativeapp.data.SignInDetail
 import com.chunman.nativeapp.data.TagThreadsPage
+import com.chunman.nativeapp.data.ThreadMeta
+import com.chunman.nativeapp.data.ThreadSummary
+import com.chunman.nativeapp.data.ThreadTag
 import com.chunman.nativeapp.ui.components.LoadingView
+import com.chunman.nativeapp.ui.components.PaginationBar
 import com.chunman.nativeapp.ui.components.SectionTabSpec
 import com.chunman.nativeapp.ui.components.SegmentedSectionTabBar
+import com.chunman.nativeapp.ui.components.StatItem
 import com.chunman.nativeapp.ui.components.StateErrorView
 import com.chunman.nativeapp.ui.components.ThreadSummaryCard
 import com.chunman.nativeapp.ui.components.TnCodeCaptchaDialog
@@ -106,6 +133,7 @@ import com.chunman.nativeapp.ui.components.UserAvatar
 import com.chunman.nativeapp.ui.state.MainTabViewModel
 import com.chunman.nativeapp.ui.theme.rememberAdaptiveWindowInfo
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1128,14 +1156,16 @@ fun FollowUsersScreen(
                 error = null
                 return
             }
-            if (mode != "friends" && fuState.followPages[mode] != null) {
+            val cached = fuState.followPages[mode]
+            if (mode != "friends" && cached != null && cached.page == page) {
                 loading = false
                 error = null
                 return
             }
         }
         scope.launch {
-            if (append) loadingMore = true else loading = true
+            val isPageSwitch = !append && mode != "friends" && fuState.followPages[mode] != null
+            if (append || isPageSwitch) loadingMore = true else loading = true
             if (!append) error = null
             if (mode == "friends") {
                 runCatching { repo.fetchFriendList() }
@@ -1162,6 +1192,9 @@ fun FollowUsersScreen(
                             res.copy(items = prev.items + res.items.filter { seen.add(it.uid) })
                         } else {
                             res
+                        }
+                        if (!append) {
+                            fuState.getListState(mode).scrollToItem(0)
                         }
                         fuState.syncedVersion = tabVm.followStateVersion
                     }
@@ -1422,22 +1455,21 @@ fun FollowUsersScreen(
                                 }
                                 if (fp != null) {
                                     item(key = "fu_footer") {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            when {
-                                                loadingMore -> CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                                                fp.hasNext -> OutlinedButton(onClick = { load(fp.page + 1, append = true) }) {
-                                                    Text("加载第 ${fp.page + 1} 页 (共 ${fp.totalPages} 页)")
-                                                }
-                                                else -> Text(
-                                                    text = "第 ${fp.page} / ${fp.totalPages} 页 · 共 ${list.size} 人",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                        PaginationBar(
+                                            page = fp.page,
+                                            totalPages = fp.totalPages,
+                                            hasNext = fp.hasNext,
+                                            loading = loading || loadingMore,
+                                            onPrev = {
+                                                load((fp.page - 1).coerceAtLeast(1), append = false, forceRefresh = true)
+                                            },
+                                            onNext = {
+                                                load(fp.page + 1, append = false, forceRefresh = true)
+                                            },
+                                            onJumpPage = { target ->
+                                                load(target, append = false, forceRefresh = true)
                                             }
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -1518,41 +1550,177 @@ fun TagDetailScreen(
     tabVm: MainTabViewModel,
     onBack: () -> Unit,
     onOpenThread: (tid: String, targetPid: String) -> Unit,
+    onOpenBoard: (fid: String, name: String) -> Unit = { _, _ -> },
+    onOpenUser: (uid: String, name: String) -> Unit = { _, _ -> },
+    onOpenTag: (tag: ThreadTag) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenShieldVerify: (url: String) -> Unit = {}
 ) {
-    val repo = ChunmanApp.instance.repository
+    val container = remember { ChunmanApp.instance }
+    val repo = container.repository
+    val historyStore = container.historyStore
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val windowInfo = rememberAdaptiveWindowInfo()
-    val shieldVerifiedTick by ChunmanApp.instance.shieldCoordinator.verifiedTick.collectAsState()
+    val shieldVerifiedTick by container.shieldCoordinator.verifiedTick.collectAsState()
     val initialShieldTick = remember(tagUrl, initialTagName) { shieldVerifiedTick }
-    val tagState = remember(tagUrl, initialTagName) {
-        tabVm.getTagDetailState("$tagUrl|$initialTagName")
+    val favoriteTags by historyStore.favoriteTags.collectAsState()
+    val tagHistory by historyStore.tagHistory.collectAsState()
+
+    val stableCacheKey = remember(tagUrl, initialTagName) {
+        HistoryStore.normalizeTagKey(tagUrl, initialTagName).ifBlank { "$tagUrl|$initialTagName" }
+    }
+    val tagState = remember(stableCacheKey) {
+        tabVm.getTagDetailState(stableCacheKey)
     }
     val gridState = tagState.gridState
 
     var data by tagState.dataState
-    var loading by remember(tagUrl, initialTagName) { mutableStateOf(tagState.dataState.value == null) }
-    var refreshing by remember(tagUrl, initialTagName) { mutableStateOf(false) }
-    var loadingMore by remember(tagUrl, initialTagName) { mutableStateOf(false) }
-    var error by remember(tagUrl, initialTagName) { mutableStateOf<Throwable?>(null) }
+    var newestFirst by tagState.newestFirstState
+    var serverTotalPages by tagState.serverTotalPagesState
+    var initializedFromSaved by tagState.initializedFromSavedState
+    var resumedBanner by tagState.resumedBannerState
+    var lastAnchorTid by tagState.lastAnchorTidState
 
-    fun load(page: Int, append: Boolean, isRefresh: Boolean = false) {
+    var loading by remember(stableCacheKey) { mutableStateOf(tagState.dataState.value == null) }
+    var refreshing by remember(stableCacheKey) { mutableStateOf(false) }
+    var loadingMore by remember(stableCacheKey) { mutableStateOf(false) }
+    var enrichingMeta by remember(stableCacheKey) { mutableStateOf(false) }
+    var error by remember(stableCacheKey) { mutableStateOf<Throwable?>(null) }
+    var showTagBookmarksDialog by remember { mutableStateOf(false) }
+
+    val resolvedTagTitle = data?.tagName?.ifBlank { initialTagName } ?: initialTagName
+    val effectiveTagUrl = data?.tagUrl?.ifBlank { tagUrl } ?: tagUrl
+    val currentTagKey = remember(effectiveTagUrl, resolvedTagTitle) {
+        HistoryStore.normalizeTagKey(effectiveTagUrl, resolvedTagTitle)
+    }
+    val isFavorited = remember(favoriteTags, currentTagKey, resolvedTagTitle) {
+        favoriteTags.any {
+            it.tagKey == currentTagKey ||
+                (resolvedTagTitle.isNotBlank() && it.tagName.equals(resolvedTagTitle, ignoreCase = true))
+        }
+    }
+
+    fun persistProgress(
+        pageObj: TagThreadsPage,
+        overrideIndex: Int? = null,
+        overrideOffset: Int? = null,
+        overrideTid: String? = null,
+        overrideTitle: String? = null
+    ) {
+        val threads = pageObj.threads
+        val rawIdx = overrideIndex ?: gridState.firstVisibleItemIndex
+        val safeIdx = if (threads.isNotEmpty()) rawIdx.coerceIn(0, threads.lastIndex) else 0
+        val safeOffset = overrideOffset ?: gridState.firstVisibleItemScrollOffset.coerceAtLeast(0)
+        val anchor = threads.getOrNull(safeIdx)
+        val tidToSave = overrideTid?.takeIf { it.isNotBlank() } ?: anchor?.tid.orEmpty()
+        val titleToSave = overrideTitle?.takeIf { it.isNotBlank() } ?: anchor?.title.orEmpty()
+        historyStore.recordTagProgress(
+            tagUrl = pageObj.tagUrl.ifBlank { tagUrl },
+            tagName = pageObj.tagName.ifBlank { initialTagName },
+            page = pageObj.page,
+            serverPage = pageObj.serverPage,
+            totalPages = pageObj.totalPages,
+            newestFirst = pageObj.newestFirst,
+            scrollIndex = safeIdx,
+            scrollOffset = safeOffset,
+            anchorTid = tidToSave,
+            anchorTitle = titleToSave,
+            itemPosition = if (threads.isNotEmpty()) safeIdx + 1 else 0,
+            pageItemCount = threads.size
+        )
+    }
+
+    fun triggerEnrich(threadsToEnrich: List<ThreadSummary>) {
+        if (threadsToEnrich.isEmpty()) return
         scope.launch {
+            enrichingMeta = true
+            runCatching { tabVm.enrichTagThreadsBatch(threadsToEnrich) }
+                .onSuccess { enriched ->
+                    val byTid = enriched.associateBy { it.tid }
+                    data?.let { cur ->
+                        data = cur.copy(
+                            threads = cur.threads.map { existing -> byTid[existing.tid] ?: existing }
+                        )
+                    }
+                }
+            enrichingMeta = false
+        }
+    }
+
+    fun load(
+        page: Int,
+        append: Boolean,
+        isRefresh: Boolean = false,
+        orderNewestFirst: Boolean = newestFirst,
+        explicitServerPage: Int = 0,
+        restoreScrollIndex: Int = -1,
+        restoreScrollOffset: Int = 0,
+        restoreAnchorTid: String = "",
+        restoreBannerNote: String? = null
+    ) {
+        scope.launch {
+            val isPageSwitch = !isRefresh && !append && data != null
             when {
                 isRefresh -> refreshing = true
-                append -> loadingMore = true
+                append || isPageSwitch -> loadingMore = true
                 else -> loading = true
             }
             if (!append) error = null
-            runCatching { repo.fetchTagThreads(tagUrl = tagUrl, tagName = initialTagName, page = page) }
+            val knownTotal = if (isRefresh || page <= 1 || explicitServerPage > 0) 0 else serverTotalPages
+            runCatching {
+                repo.fetchTagThreads(
+                    tagUrl = tagUrl,
+                    tagName = initialTagName,
+                    page = page,
+                    newestFirst = orderNewestFirst,
+                    knownServerTotalPages = knownTotal,
+                    explicitServerPage = explicitServerPage
+                )
+            }
                 .onSuccess { res ->
+                    serverTotalPages = res.totalPages
+                    val seeded = tabVm.applyCachedMetaToTagThreads(res.threads)
+                    val seededRes = res.copy(threads = seeded)
                     data = if (append && data != null) {
                         val seen = data!!.threads.map { it.tid }.toHashSet()
-                        res.copy(threads = data!!.threads + res.threads.filter { seen.add(it.tid) })
+                        seededRes.copy(threads = data!!.threads + seeded.filter { seen.add(it.tid) })
                     } else {
-                        res
+                        seededRes
                     }
+                    if (!append) {
+                        val anchorMatchIdx = if (restoreAnchorTid.isNotBlank()) {
+                            seeded.indexOfFirst { it.tid == restoreAnchorTid }
+                        } else -1
+                        val targetScrollIdx = when {
+                            anchorMatchIdx >= 0 -> anchorMatchIdx
+                            restoreScrollIndex >= 0 && seeded.isNotEmpty() -> restoreScrollIndex.coerceIn(0, seeded.lastIndex)
+                            else -> 0
+                        }
+                        val targetScrollOffset = if (anchorMatchIdx >= 0) 0 else restoreScrollOffset.coerceAtLeast(0)
+                        gridState.scrollToItem(targetScrollIdx, targetScrollOffset)
+                        if (restoreBannerNote != null) {
+                            resumedBanner = buildString {
+                                append("已续看：第 ${seededRes.page} / ${seededRes.totalPages} 页")
+                                if (targetScrollIdx > 0 || anchorMatchIdx >= 0) {
+                                    append(" · 第 ${targetScrollIdx + 1} 条")
+                                }
+                                if (restoreBannerNote.isNotBlank()) {
+                                    append("（$restoreBannerNote）")
+                                }
+                            }
+                        } else {
+                            resumedBanner = null
+                        }
+                        persistProgress(
+                            pageObj = seededRes,
+                            overrideIndex = targetScrollIdx,
+                            overrideOffset = targetScrollOffset,
+                            overrideTid = seeded.getOrNull(targetScrollIdx)?.tid.orEmpty(),
+                            overrideTitle = seeded.getOrNull(targetScrollIdx)?.title.orEmpty()
+                        )
+                    }
+                    triggerEnrich(seeded)
                 }
                 .onFailure {
                     if (!append && data == null) error = it
@@ -1563,11 +1731,61 @@ fun TagDetailScreen(
         }
     }
 
-    LaunchedEffect(tagUrl, initialTagName) {
-        if (data == null) {
-            load(1, append = false)
+    LaunchedEffect(stableCacheKey) {
+        val existing = data
+        if (existing == null || !initializedFromSaved) {
+            initializedFromSaved = true
+            val saved = historyStore.getTagRecord(tagUrl, initialTagName)
+            if (saved != null) {
+                newestFirst = saved.newestFirst
+                lastAnchorTid = saved.lastAnchorTid
+                val hasProgress = saved.lastPage > 1 || saved.scrollIndex > 0 || saved.lastAnchorTid.isNotBlank()
+                if (hasProgress) {
+                    load(
+                        page = saved.lastPage,
+                        append = false,
+                        orderNewestFirst = saved.newestFirst,
+                        explicitServerPage = saved.lastServerPage,
+                        restoreScrollIndex = saved.scrollIndex,
+                        restoreScrollOffset = saved.scrollOffset,
+                        restoreAnchorTid = saved.lastAnchorTid,
+                        restoreBannerNote = saved.lastAnchorTitle.take(18)
+                    )
+                } else {
+                    load(1, append = false, orderNewestFirst = saved.newestFirst)
+                }
+            } else {
+                newestFirst = true
+                load(1, append = false, orderNewestFirst = true)
+            }
         } else {
             loading = false
+            val needsEnrich = existing.threads.filter { item ->
+                val meta = tabVm.threadMetaCache[item.tid]
+                meta == null || !meta.hasImagesChecked
+            }
+            if (needsEnrich.isNotEmpty()) {
+                triggerEnrich(needsEnrich)
+            }
+        }
+    }
+
+    // Automatically persist reading step whenever scrolling settles on a loaded page
+    LaunchedEffect(gridState, data) {
+        val currentPageObj = data ?: return@LaunchedEffect
+        snapshotFlow { gridState.isScrollInProgress }
+            .collect { scrolling ->
+                if (!scrolling && !loading && !loadingMore && currentPageObj.threads.isNotEmpty()) {
+                    persistProgress(currentPageObj)
+                }
+            }
+    }
+
+    DisposableEffect(stableCacheKey) {
+        onDispose {
+            data?.takeIf { it.threads.isNotEmpty() }?.let { cur ->
+                persistProgress(cur)
+            }
         }
     }
 
@@ -1577,30 +1795,59 @@ fun TagDetailScreen(
         }
     }
 
-    val shouldLoadMore by remember(data, loading, loadingMore) {
-        derivedStateOf {
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4 && data?.hasNext == true && !loading && !loadingMore
-        }
-    }
-
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) {
-            load((data?.page ?: 1) + 1, append = true)
-        }
+    if (showTagBookmarksDialog) {
+        TagBookmarksBrowserDialog(
+            favoriteTags = favoriteTags,
+            tagHistory = tagHistory,
+            currentTagKey = currentTagKey,
+            formatTime = historyStore::formatTagVisitTime,
+            onDismiss = { showTagBookmarksDialog = false },
+            onSelectTag = { rec ->
+                showTagBookmarksDialog = false
+                if (rec.tagKey != currentTagKey) {
+                    onOpenTag(ThreadTag(name = rec.tagName, url = rec.tagUrl))
+                }
+            },
+            onToggleFavorite = { rec ->
+                historyStore.toggleTagFavorite(
+                    tagUrl = rec.tagUrl,
+                    tagName = rec.tagName,
+                    currentPage = rec.lastPage,
+                    serverPage = rec.lastServerPage,
+                    totalPages = rec.totalPages,
+                    newestFirst = rec.newestFirst,
+                    scrollIndex = rec.scrollIndex,
+                    scrollOffset = rec.scrollOffset,
+                    anchorTid = rec.lastAnchorTid,
+                    anchorTitle = rec.lastAnchorTitle,
+                    itemPosition = rec.lastItemPosition,
+                    pageItemCount = rec.pageItemCount
+                )
+            },
+            onRemoveHistory = { rec -> historyStore.removeTagHistory(rec.tagKey) }
+        )
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "#${data?.tagName?.ifBlank { initialTagName } ?: initialTagName}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    Column {
+                        Text(
+                            text = "#$resolvedTagTitle",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        data?.let { cur ->
+                            Text(
+                                text = "第 ${cur.page} / ${cur.totalPages} 页 · ${if (newestFirst) "最新优先" else "最早优先"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -1608,6 +1855,44 @@ fun TagDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            val cur = data
+                            val idx = gridState.firstVisibleItemIndex.coerceAtLeast(0)
+                            val anchor = cur?.threads?.getOrNull(idx)
+                            val nowFav = historyStore.toggleTagFavorite(
+                                tagUrl = effectiveTagUrl,
+                                tagName = resolvedTagTitle,
+                                currentPage = cur?.page ?: 1,
+                                serverPage = cur?.serverPage ?: 1,
+                                totalPages = cur?.totalPages ?: 1,
+                                newestFirst = newestFirst,
+                                scrollIndex = idx,
+                                scrollOffset = gridState.firstVisibleItemScrollOffset.coerceAtLeast(0),
+                                anchorTid = anchor?.tid.orEmpty(),
+                                anchorTitle = anchor?.title.orEmpty(),
+                                itemPosition = if (cur != null && cur.threads.isNotEmpty()) idx + 1 else 0,
+                                pageItemCount = cur?.threads?.size ?: 0
+                            )
+                            Toast.makeText(
+                                context,
+                                if (nowFav) "已本地收藏标签 #$resolvedTagTitle" else "已取消收藏标签 #$resolvedTagTitle",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorited) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = if (isFavorited) "取消收藏标签" else "收藏标签",
+                            tint = if (isFavorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { showTagBookmarksDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalOffer,
+                            contentDescription = "已收藏与浏览标签"
+                        )
+                    }
                     IconButton(onClick = { load(1, append = false, isRefresh = true) }) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
                     }
@@ -1626,60 +1911,731 @@ fun TagDetailScreen(
                 )
                 data != null -> {
                     val pageData = data!!
-                    PullToRefreshBox(
-                        isRefreshing = refreshing,
-                        onRefresh = { load(1, append = false, isRefresh = true) },
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        LazyVerticalStaggeredGrid(
-                            columns = StaggeredGridCells.Fixed(windowInfo.feedColumns),
-                            state = gridState,
-                            contentPadding = PaddingValues(
-                                horizontal = windowInfo.horizontalPadding,
-                                vertical = 8.dp
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(windowInfo.gridSpacing),
-                            verticalItemSpacing = windowInfo.gridSpacing,
-                            modifier = Modifier.fillMaxSize()
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Sort order & quick reset bar
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = windowInfo.horizontalPadding, vertical = 4.dp)
                         ) {
-                            if (pageData.threads.isEmpty()) {
-                                item(key = "empty_tag", span = StaggeredGridItemSpan.FullLine) {
-                                    Text(
-                                        text = "该标签下暂无帖子",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(20.dp)
-                                    )
-                                }
-                            } else {
-                                items(pageData.threads, key = { "tag_${it.tid}" }) { item ->
-                                    ThreadSummaryCard(
-                                        item = item,
-                                        onClick = { onOpenThread(item.tid, "") }
-                                    )
+                            FilterChip(
+                                selected = newestFirst,
+                                onClick = {
+                                    if (!newestFirst && !loadingMore) {
+                                        newestFirst = true
+                                        resumedBanner = null
+                                        load(1, append = false, orderNewestFirst = true)
+                                    }
+                                },
+                                label = { Text("最新优先") }
+                            )
+                            FilterChip(
+                                selected = !newestFirst,
+                                onClick = {
+                                    if (newestFirst && !loadingMore) {
+                                        newestFirst = false
+                                        resumedBanner = null
+                                        load(1, append = false, orderNewestFirst = false)
+                                    }
+                                },
+                                label = { Text("最早优先") }
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            if (pageData.page > 1) {
+                                TextButton(
+                                    enabled = !loading && !loadingMore,
+                                    onClick = {
+                                        resumedBanner = null
+                                        load(1, append = false, orderNewestFirst = newestFirst)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("回第1页", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
+                        }
 
-                            item(key = "tag_footer", span = StaggeredGridItemSpan.FullLine) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                    contentAlignment = Alignment.Center
+                        if (!resumedBanner.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = windowInfo.horizontalPadding, vertical = 3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                                 ) {
-                                    when {
-                                        loadingMore -> CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                                        pageData.hasNext -> OutlinedButton(onClick = { load(pageData.page + 1, append = true) }) {
-                                            Text("加载第 ${pageData.page + 1} 页 (共 ${pageData.totalPages} 页)")
-                                        }
-                                        pageData.threads.isNotEmpty() -> Text(
-                                            text = "第 ${pageData.page} / ${pageData.totalPages} 页 · 已到底部",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Text(
+                                        text = resumedBanner.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            resumedBanner = null
+                                            load(1, append = false, orderNewestFirst = newestFirst)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("从头看", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    IconButton(
+                                        onClick = { resumedBanner = null },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = "关闭提示",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(14.dp)
                                         )
                                     }
                                 }
                             }
                         }
+
+                        if (enrichingMeta || loadingMore) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
+                        }
+                        PullToRefreshBox(
+                            isRefreshing = refreshing,
+                            onRefresh = { load(1, append = false, isRefresh = true) },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            LazyVerticalStaggeredGrid(
+                                columns = StaggeredGridCells.Fixed(windowInfo.feedColumns),
+                                state = gridState,
+                                contentPadding = PaddingValues(
+                                    horizontal = windowInfo.horizontalPadding,
+                                    vertical = 8.dp
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(windowInfo.gridSpacing),
+                                verticalItemSpacing = windowInfo.gridSpacing,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                if (pageData.threads.isEmpty()) {
+                                    item(key = "empty_tag", span = StaggeredGridItemSpan.FullLine) {
+                                        Text(
+                                            text = "该标签下暂无帖子",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(20.dp)
+                                        )
+                                    }
+                                } else {
+                                    itemsIndexed(pageData.threads, key = { _, it -> "tag_${it.tid}" }) { idx, item ->
+                                        val liveMeta = tabVm.threadMetaCache[item.tid]
+                                        TagThreadCard(
+                                            item = item,
+                                            liveMeta = liveMeta,
+                                            currentTagName = resolvedTagTitle,
+                                            isLastViewed = lastAnchorTid.isNotBlank() && item.tid == lastAnchorTid,
+                                            onOpenThread = {
+                                                lastAnchorTid = item.tid
+                                                persistProgress(
+                                                    pageObj = pageData,
+                                                    overrideIndex = idx,
+                                                    overrideOffset = 0,
+                                                    overrideTid = item.tid,
+                                                    overrideTitle = item.title
+                                                )
+                                                onOpenThread(item.tid, "")
+                                            },
+                                            onOpenBoard = onOpenBoard,
+                                            onOpenUser = onOpenUser,
+                                            onOpenTag = onOpenTag
+                                        )
+                                    }
+                                }
+
+                                item(key = "tag_footer", span = StaggeredGridItemSpan.FullLine) {
+                                    PaginationBar(
+                                        page = pageData.page,
+                                        totalPages = pageData.totalPages,
+                                        hasNext = pageData.hasNext,
+                                        loading = loading || loadingMore,
+                                        isExpanded = windowInfo.isExpanded,
+                                        onPrev = {
+                                            load((pageData.page - 1).coerceAtLeast(1), append = false)
+                                        },
+                                        onNext = {
+                                            load(pageData.page + 1, append = false)
+                                        },
+                                        onJumpPage = { target ->
+                                            load(target, append = false)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LocalTagBookmarkCard(
+    record: LocalTagRecord,
+    visitTimeText: String,
+    showFavoriteToggle: Boolean = false,
+    onClick: () -> Unit,
+    onToggleFavorite: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(13.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            0.5.dp,
+            if (record.isFavorited) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.LocalOffer,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "#${record.tagName}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                    ) {
+                        Text(
+                            text = if (record.newestFirst) "最新优先" else "最早优先",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                val progressText = buildString {
+                    append("已读至 第 ${record.lastPage} / ${maxOf(record.totalPages, record.lastPage)} 页")
+                    if (record.lastItemPosition > 0) {
+                        append(" · 第 ${record.lastItemPosition} 条")
+                    }
+                    if (visitTimeText.isNotBlank()) {
+                        append(" · $visitTimeText")
+                    }
+                }
+                Text(
+                    text = progressText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (record.lastAnchorTitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "上次看到：${record.lastAnchorTitle}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (showFavoriteToggle && onToggleFavorite != null) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (record.isFavorited) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (record.isFavorited) "取消收藏" else "收藏标签",
+                        tint = if (record.isFavorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (onRemove != null) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (showFavoriteToggle) Icons.Outlined.Close else Icons.Outlined.DeleteOutline,
+                        contentDescription = if (showFavoriteToggle) "删除记录" else "取消收藏",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagBookmarksBrowserDialog(
+    favoriteTags: List<LocalTagRecord>,
+    tagHistory: List<LocalTagRecord>,
+    currentTagKey: String,
+    formatTime: (Long) -> String,
+    onDismiss: () -> Unit,
+    onSelectTag: (LocalTagRecord) -> Unit,
+    onToggleFavorite: (LocalTagRecord) -> Unit,
+    onRemoveHistory: (LocalTagRecord) -> Unit
+) {
+    var tabIdx by remember { mutableIntStateOf(if (favoriteTags.isNotEmpty()) 0 else 1) }
+    val activeList = if (tabIdx == 0) favoriteTags else tagHistory
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Outlined.LocalOffer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("本地标签收藏与进度", style = MaterialTheme.typography.titleMedium)
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = tabIdx == 0,
+                        onClick = { tabIdx = 0 },
+                        label = { Text("已收藏 (${favoriteTags.size})") }
+                    )
+                    FilterChip(
+                        selected = tabIdx == 1,
+                        onClick = { tabIdx = 1 },
+                        label = { Text("最近浏览 (${tagHistory.size})") }
+                    )
+                }
+                if (activeList.isEmpty()) {
+                    Text(
+                        text = if (tabIdx == 0) "暂无收藏的标签，点右上角星标即可收藏并记录浏览页码"
+                        else "暂无标签浏览记录",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp)
+                    ) {
+                        items(activeList, key = { "${tabIdx}_${it.tagKey}" }) { rec ->
+                            LocalTagBookmarkCard(
+                                record = rec,
+                                visitTimeText = buildString {
+                                    if (rec.tagKey == currentTagKey) append("当前 · ")
+                                    append(formatTime(rec.lastVisitedAtMs))
+                                },
+                                showFavoriteToggle = tabIdx == 1,
+                                onClick = { onSelectTag(rec) },
+                                onToggleFavorite = { onToggleFavorite(rec) },
+                                onRemove = {
+                                    if (tabIdx == 0) onToggleFavorite(rec)
+                                    else onRemoveHistory(rec)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+private val TAG_TITLE_WORD_COUNT_REGEX = Regex("""字数[：:]\s*(\d+)""")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagThreadCard(
+    item: ThreadSummary,
+    liveMeta: ThreadMeta?,
+    currentTagName: String,
+    isLastViewed: Boolean = false,
+    onOpenThread: () -> Unit,
+    onOpenBoard: (fid: String, name: String) -> Unit,
+    onOpenUser: (uid: String, name: String) -> Unit,
+    onOpenTag: (tag: ThreadTag) -> Unit
+) {
+    val fid = liveMeta?.fid.orEmpty().ifBlank { item.fid.orEmpty() }
+    val boardName = liveMeta?.boardName.orEmpty().ifBlank { item.boardName.orEmpty() }
+    val categoryName = liveMeta?.categoryName.orEmpty().ifBlank { item.categoryName.orEmpty() }
+    val authorUid = liveMeta?.authorUid.orEmpty().ifBlank { item.authorUid }
+    val wordCount = (liveMeta?.wordCount ?: 0).takeIf { it > 0 }
+        ?: item.wordCount.takeIf { it > 0 }
+        ?: TAG_TITLE_WORD_COUNT_REGEX.find(item.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: 0
+
+    val images = remember(liveMeta?.thumbnails, item.thumbnails) {
+        val fromMeta = liveMeta?.thumbnails.orEmpty()
+        (if (fromMeta.isNotEmpty()) fromMeta else item.thumbnails.orEmpty()).distinct()
+    }
+
+    val resolvedTags = remember(liveMeta?.tags, item.tags, currentTagName) {
+        val base = liveMeta?.tags.orEmpty().ifEmpty { item.tags.orEmpty() }
+        val cleanCur = currentTagName.trim()
+        if (cleanCur.isNotBlank() && base.none { it.name.equals(cleanCur, ignoreCase = true) }) {
+            listOf(ThreadTag(name = cleanCur, url = "")) + base
+        } else {
+            base
+        }
+    }
+
+    val displayViews = liveMeta?.viewsText.orEmpty().removeSuffix("浏览").trim()
+        .ifBlank { item.viewsText.replace("阅", "").trim() }
+        .ifBlank { "0" }
+    val displayReplies = when {
+        (liveMeta?.repliesCount ?: 0) > 0 -> liveMeta!!.repliesCount.toString()
+        item.repliesCount.isNotBlank() -> item.repliesCount
+        else -> "0"
+    }
+    val displayLikes = when {
+        liveMeta != null && (liveMeta.hasImagesChecked || liveMeta.likesCount > 0) -> liveMeta.likesCount.toString()
+        item.likesCount.isNotBlank() -> item.likesCount
+        else -> "0"
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenThread),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            if (isLastViewed) 1.dp else 0.5.dp,
+            if (isLastViewed) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(11.dp)) {
+            // Author header + clickable Board badge
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(enabled = authorUid.isNotBlank()) {
+                            onOpenUser(authorUid, item.authorName)
+                        }
+                ) {
+                    UserAvatar(url = item.authorAvatar, name = item.authorName, size = 26.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.authorName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (item.timeText.isNotBlank()) {
+                            Text(
+                                text = item.timeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (isLastViewed) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = "上次看到",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (boardName.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(enabled = fid.isNotBlank()) {
+                                onOpenBoard(fid, boardName)
+                            }
+                    ) {
+                        Text(
+                            text = boardName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // Full extracted post image gallery
+            if (images.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                TagThreadImageGallery(images = images)
+            }
+
+            // Category + Word count + ALL Thread Tags (current tag highlighted, other tags clickable)
+            if (categoryName.isNotBlank() || wordCount > 0 || resolvedTags.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (categoryName.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = categoryName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (wordCount > 0) {
+                        val wcText = if (wordCount >= 10000) {
+                            String.format(Locale.US, "%.1f万字", wordCount / 10000.0)
+                        } else {
+                            "${wordCount}字"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = wcText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    resolvedTags.forEach { tag ->
+                        val isCurrent = currentTagName.isNotBlank() &&
+                            tag.name.equals(currentTagName.trim(), ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isCurrent) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !isCurrent && (tag.url.isNotBlank() || tag.name.isNotBlank())) {
+                                    onOpenTag(tag)
+                                }
+                        ) {
+                            Text(
+                                text = "#${tag.name}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isCurrent) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                StatItem(Icons.Outlined.Visibility, displayViews)
+                StatItem(Icons.Outlined.ChatBubbleOutline, displayReplies)
+                StatItem(Icons.Outlined.ThumbUp, displayLikes)
+                if (images.isNotEmpty()) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.Collections,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "${images.size}图",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagThreadImageGallery(
+    images: List<String>,
+    modifier: Modifier = Modifier
+) {
+    if (images.isEmpty()) return
+    val context = LocalContext.current
+    val frameBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+
+    when (images.size) {
+        1 -> {
+            val imgUrl = images[0]
+            val request = remember(imgUrl) {
+                ImageRequest.Builder(context)
+                    .data(imgUrl)
+                    .size(720, 450)
+                    .precision(Precision.INEXACT)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9.5f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(0.5.dp, frameBorder, RoundedCornerShape(10.dp))
+            )
+        }
+
+        2, 3 -> {
+            Row(
+                modifier = modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                images.forEach { imgUrl ->
+                    val request = remember(imgUrl) {
+                        ImageRequest.Builder(context)
+                            .data(imgUrl)
+                            .size(360, 270)
+                            .precision(Precision.INEXACT)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(4f / 3f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(0.5.dp, frameBorder, RoundedCornerShape(8.dp))
+                    )
+                }
+            }
+        }
+
+        else -> {
+            Box(modifier = modifier.fillMaxWidth()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(images, key = { it }) { imgUrl ->
+                        val request = remember(imgUrl) {
+                            ImageRequest.Builder(context)
+                                .data(imgUrl)
+                                .size(360, 270)
+                                .precision(Precision.INEXACT)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = request,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(118.dp)
+                                .height(92.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(0.5.dp, frameBorder, RoundedCornerShape(8.dp))
+                        )
+                    }
+                }
+                Surface(
+                    color = Color.Black.copy(alpha = 0.62f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = "共 ${images.size} 图 · 横滑",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
                 }
             }
         }

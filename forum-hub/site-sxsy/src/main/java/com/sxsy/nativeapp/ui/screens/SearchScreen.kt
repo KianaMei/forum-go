@@ -57,6 +57,7 @@ import com.sxsy.nativeapp.SxsyApp
 import com.sxsy.nativeapp.data.ThreadSummary
 import com.sxsy.nativeapp.data.ThreadTag
 import com.sxsy.nativeapp.ui.components.LoadingView
+import com.sxsy.nativeapp.ui.components.PaginationBar
 import com.sxsy.nativeapp.ui.components.StateErrorView
 import com.sxsy.nativeapp.ui.components.ThreadSummaryCard
 import com.sxsy.nativeapp.ui.state.MainTabViewModel
@@ -110,7 +111,8 @@ fun SearchScreen(
         if (q.isEmpty()) return
         keyboard?.hide()
         scope.launch {
-            if (append) loadingMore = true else loading = true
+            val isPageSwitch = !append && reuseSearchId && results.isNotEmpty()
+            if (append || isPageSwitch) loadingMore = true else loading = true
             error = null
             noticeMessage = null
             searched = true
@@ -128,9 +130,12 @@ fun SearchScreen(
                     } else {
                         res.items
                     }
+                    if (!append) {
+                        gridState.scrollToItem(0)
+                    }
                 }
                 .onFailure {
-                    if (!append) error = it
+                    if (!append && results.isEmpty()) error = it
                 }
             loading = false
             loadingMore = false
@@ -291,19 +296,34 @@ fun SearchScreen(
                             }
 
                             item(key = "search_more", span = StaggeredGridItemSpan.FullLine) {
-                                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                    when {
-                                        loadingMore -> CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                                        hasNext -> OutlinedButton(onClick = { executeSearch(page + 1, append = true) }) {
-                                            Text("加载第 ${page + 1} 页 (共 $totalPages 页)")
-                                        }
-                                        else -> Text(
-                                            text = "共 $totalPages 页 · 已显示全部结果",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                PaginationBar(
+                                    page = page,
+                                    totalPages = totalPages,
+                                    hasNext = hasNext,
+                                    loading = loadingMore,
+                                    isExpanded = windowInfo.isExpanded,
+                                    onPrev = {
+                                        executeSearch(
+                                            targetPage = (page - 1).coerceAtLeast(1),
+                                            append = false,
+                                            reuseSearchId = searchId.isNotBlank()
+                                        )
+                                    },
+                                    onNext = {
+                                        executeSearch(
+                                            targetPage = page + 1,
+                                            append = false,
+                                            reuseSearchId = searchId.isNotBlank()
+                                        )
+                                    },
+                                    onJumpPage = { target ->
+                                        executeSearch(
+                                            targetPage = target,
+                                            append = false,
+                                            reuseSearchId = searchId.isNotBlank()
                                         )
                                     }
-                                }
+                                )
                             }
                         }
                     }

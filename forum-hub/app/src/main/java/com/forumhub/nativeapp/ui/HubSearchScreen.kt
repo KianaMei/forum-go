@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.chunman.nativeapp.ui.components.PaginationBar
 import com.forumhub.core.HubDeepLink
 import com.forumhub.core.HubOnlineSearchSiteOutcome
 import com.forumhub.core.HubSearchItem
@@ -92,9 +94,11 @@ fun HubSearchScreen(
     var selectedSiteFilter by remember { mutableStateOf("all") }
 
     // Online state
+    val onlineListState = rememberLazyListState()
     var onlineLoading by remember { mutableStateOf(false) }
     var onlineLoadingMore by remember { mutableStateOf(false) }
     var onlinePage by remember { mutableIntStateOf(1) }
+    var onlineTotalPages by remember { mutableIntStateOf(1) }
     var onlineSearched by remember { mutableStateOf(false) }
     var onlineOutcomes by remember { mutableStateOf<List<HubOnlineSearchSiteOutcome>>(emptyList()) }
     var onlineItems by remember { mutableStateOf<List<HubSearchItem>>(emptyList()) }
@@ -105,23 +109,35 @@ fun HubSearchScreen(
     var localItems by remember { mutableStateOf<List<HubSearchItem>>(emptyList()) }
     var localLoading by remember { mutableStateOf(false) }
 
-    fun runOnlineSearch(targetPage: Int, append: Boolean) {
+    fun runOnlineSearch(targetPage: Int, append: Boolean, keepCurrentWhilePaging: Boolean = false) {
         val q = query.trim()
         if (q.isEmpty()) return
         keyboard?.hide()
         scope.launch {
-            if (append) onlineLoadingMore = true else onlineLoading = true
+            val safeTarget = targetPage.coerceAtLeast(1)
+            if (append || (keepCurrentWhilePaging && onlineItems.isNotEmpty())) {
+                onlineLoadingMore = true
+            } else {
+                onlineLoading = true
+            }
             onlineSearched = true
             val targets = SiteRegistry.modules.filter {
                 selectedSiteFilter == "all" || it.siteId == selectedSiteFilter
             }
             val outcomes = coroutineScope {
                 targets.map { site ->
-                    async { site.searchOnline(q, targetPage) }
+                    async { site.searchOnline(q, safeTarget) }
                 }.awaitAll()
             }
             onlineOutcomes = outcomes
-            onlinePage = targetPage
+            onlinePage = safeTarget
+            val maxReportedPages = outcomes.maxOfOrNull { it.totalPages } ?: 1
+            val anyNext = outcomes.any { it.hasNext }
+            onlineTotalPages = maxOf(
+                maxReportedPages,
+                if (anyNext) safeTarget + 1 else safeTarget,
+                1
+            )
 
             // Interleave results across sites so all sites surface near top
             val interleaved = ArrayList<HubSearchItem>()
@@ -136,6 +152,9 @@ fun HubSearchScreen(
                 onlineItems + interleaved.filter { existing.add(it.stableKey) }
             } else {
                 interleaved
+            }
+            if (!append) {
+                onlineListState.scrollToItem(0)
             }
 
             onlineLoading = false
@@ -378,7 +397,9 @@ fun HubSearchScreen(
 
                         else -> {
                             val canLoadMore = onlineOutcomes.any { it.hasNext }
+                            val hasKnownTotal = onlineOutcomes.any { it.totalPages > 1 }
                             LazyColumn(
+                                state = onlineListState,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxSize()
@@ -396,22 +417,35 @@ fun HubSearchScreen(
                                         }
                                     )
                                 }
-                                if (canLoadMore) {
-                                    item(key = "load_more") {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 8.dp)
-                                        ) {
-                                            OutlinedButton(
-                                                enabled = !onlineLoadingMore,
-                                                onClick = { runOnlineSearch(onlinePage + 1, true) }
-                                            ) {
-                                                Text(if (onlineLoadingMore) "正在加载下一页..." else "加载更多结果")
-                                            }
+                                item(key = "online_pagination") {
+                                    PaginationBar(
+                                        page = onlinePage,
+                                        totalPages = onlineTotalPages,
+                                        hasNext = canLoadMore,
+                                        loading = onlineLoadingMore,
+                                        knownTotal = hasKnownTotal || !canLoadMore,
+                                        onPrev = {
+                                            runOnlineSearch(
+                                                targetPage = (onlinePage - 1).coerceAtLeast(1),
+                                                append = false,
+                                                keepCurrentWhilePaging = true
+                                            )
+                                        },
+                                        onNext = {
+                                            runOnlineSearch(
+                                                targetPage = onlinePage + 1,
+                                                append = false,
+                                                keepCurrentWhilePaging = true
+                                            )
+                                        },
+                                        onJumpPage = { target ->
+                                            runOnlineSearch(
+                                                targetPage = target,
+                                                append = false,
+                                                keepCurrentWhilePaging = true
+                                            )
                                         }
-                                    }
+                                    )
                                 }
                             }
                         }

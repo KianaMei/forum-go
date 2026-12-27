@@ -274,24 +274,119 @@ class SxsyRepository(
         tagId: String = "",
         tagName1: String = "",
         tagName2: String = "",
-        page: Int = 1
+        page: Int = 1,
+        newestFirst: Boolean = true,
+        knownServerTotalPages: Int = 0,
+        knownServerIsAscending: Boolean? = null,
+        explicitServerPage: Int = 0
     ): TagDetailPage = withContext(Dispatchers.IO) {
         val base = baseUrl()
-        val url = buildString {
-            append("$base/misc.php?mod=tag&type=thread")
-            if (tagId.isNotBlank() && tagName1.isBlank()) {
-                append("&id=$tagId")
-            } else if (tagName1.isNotBlank()) {
-                append("&tagname1=${URLEncoder.encode(tagName1, "UTF-8")}")
+
+        suspend fun fetchRaw(serverPage: Int): TagDetailPage {
+            val url = buildString {
+                append("$base/misc.php?mod=tag&type=thread")
+                if (tagId.isNotBlank() && tagName1.isBlank()) {
+                    append("&id=$tagId")
+                } else if (tagName1.isNotBlank()) {
+                    append("&tagname1=${URLEncoder.encode(tagName1, "UTF-8")}")
+                }
+                if (tagName2.isNotBlank()) {
+                    append("&tagname2=${URLEncoder.encode(tagName2, "UTF-8")}")
+                }
+                if (serverPage > 1) append("&page=$serverPage")
+                append("&mobile=2")
             }
-            if (tagName2.isNotBlank()) {
-                append("&tagname2=${URLEncoder.encode(tagName2, "UTF-8")}")
-            }
-            if (page > 1) append("&page=$page")
-            append("&mobile=2")
+            val html = executeGet(url)
+            return SxsyHtmlParser.parseTagDetail(html, base, tagId, tagName1, tagName2, serverPage)
         }
-        val html = executeGet(url)
-        SxsyHtmlParser.parseTagDetail(html, base, tagId, tagName1, tagName2, page)
+
+        fun detectAscending(threads: List<ThreadSummary>): Boolean {
+            val numericTids = threads.mapNotNull { it.tid.toLongOrNull() }
+            return numericTids.size >= 2 && numericTids.first() < numericTids.last()
+        }
+
+        val needProbe = knownServerTotalPages <= 0 || knownServerIsAscending == null || page <= 1 || explicitServerPage > 0
+        if (needProbe) {
+            val p1Raw = fetchRaw(1)
+            val serverTotal = p1Raw.totalPages.coerceAtLeast(1)
+            val serverAsc = knownServerIsAscending ?: detectAscending(p1Raw.threads)
+            val needReverse = serverAsc == newestFirst
+            if (serverTotal <= 1) {
+                return@withContext p1Raw.copy(
+                    threads = if (needReverse) p1Raw.threads.reversed() else p1Raw.threads,
+                    page = 1,
+                    totalPages = 1,
+                    hasNext = false,
+                    serverPage = 1,
+                    newestFirst = newestFirst,
+                    serverIsAscending = serverAsc
+                )
+            }
+            if (explicitServerPage > 0) {
+                val targetSp = explicitServerPage.coerceIn(1, serverTotal)
+                val resolvedLogical = if (needReverse) {
+                    (serverTotal - targetSp + 1).coerceIn(1, serverTotal)
+                } else {
+                    targetSp
+                }
+                val targetRaw = if (targetSp == 1) p1Raw else fetchRaw(targetSp)
+                return@withContext targetRaw.copy(
+                    tagName = targetRaw.tagName.ifBlank { p1Raw.tagName },
+                    totalCountText = targetRaw.totalCountText.ifBlank { p1Raw.totalCountText },
+                    threads = if (needReverse) targetRaw.threads.reversed() else targetRaw.threads,
+                    page = resolvedLogical,
+                    totalPages = serverTotal,
+                    hasNext = resolvedLogical < serverTotal,
+                    serverPage = targetSp,
+                    newestFirst = newestFirst,
+                    serverIsAscending = serverAsc
+                )
+            }
+            val safeLogical = page.coerceIn(1, serverTotal)
+            var targetSp = if (needReverse) {
+                (serverTotal - safeLogical + 1).coerceIn(1, serverTotal)
+            } else {
+                safeLogical
+            }
+            var effectiveTotal = serverTotal
+            var targetRaw = if (targetSp == 1) p1Raw else fetchRaw(targetSp)
+            if (needReverse && safeLogical == 1 && targetRaw.threads.isEmpty() && targetSp > 1) {
+                targetSp -= 1
+                effectiveTotal = targetSp
+                targetRaw = if (targetSp == 1) p1Raw else fetchRaw(targetSp)
+            }
+            return@withContext targetRaw.copy(
+                tagName = targetRaw.tagName.ifBlank { p1Raw.tagName },
+                totalCountText = targetRaw.totalCountText.ifBlank { p1Raw.totalCountText },
+                threads = if (needReverse) targetRaw.threads.reversed() else targetRaw.threads,
+                page = safeLogical,
+                totalPages = effectiveTotal,
+                hasNext = safeLogical < effectiveTotal,
+                serverPage = targetSp,
+                newestFirst = newestFirst,
+                serverIsAscending = serverAsc
+            )
+        }
+
+        val serverTotal = knownServerTotalPages.coerceAtLeast(1)
+        val serverAsc = knownServerIsAscending ?: false
+        val needReverse = serverAsc == newestFirst
+        val safeLogical = page.coerceIn(1, serverTotal)
+        val targetSp = if (needReverse) {
+            (serverTotal - safeLogical + 1).coerceIn(1, serverTotal)
+        } else {
+            safeLogical
+        }
+        val targetRaw = fetchRaw(targetSp)
+        targetRaw.copy(
+            threads = if (needReverse) targetRaw.threads.reversed() else targetRaw.threads,
+            page = safeLogical,
+            totalPages = serverTotal,
+            hasNext = safeLogical < serverTotal,
+            serverPage = targetSp,
+            newestFirst = newestFirst,
+            serverIsAscending = serverAsc
+        )
     }
 
     suspend fun fetchFeedHome(tab: FeedViewTab): List<FeedEventItem> = withContext(Dispatchers.IO) {

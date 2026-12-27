@@ -62,6 +62,7 @@ data class HubOnlineSearchSiteOutcome(
     val accountId: String,
     val accountLabel: String,
     val items: List<HubSearchItem> = emptyList(),
+    val totalPages: Int = 1,
     val hasNext: Boolean = false,
     val noticeMessage: String? = null,
     val errorMessage: String? = null,

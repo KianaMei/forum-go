@@ -1,5 +1,6 @@
 package com.sxsy.nativeapp.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +77,7 @@ import com.sxsy.nativeapp.data.CollectionTab
 import com.sxsy.nativeapp.data.ThreadTag
 import com.sxsy.nativeapp.ui.components.CompactSubFilterBar
 import com.sxsy.nativeapp.ui.components.CookieImportDialog
+import com.sxsy.nativeapp.ui.components.PaginationBar
 import com.sxsy.nativeapp.ui.components.SectionTabSpec
 import com.sxsy.nativeapp.ui.components.SegmentedSectionTabBar
 import com.sxsy.nativeapp.ui.components.StatItem
@@ -97,6 +100,9 @@ fun ProfileScreen(
     onOpenCollection: (ctid: String, name: String) -> Unit,
     onOpenUser: (uid: String, name: String) -> Unit,
     onOpenTag: (tag: ThreadTag) -> Unit,
+    onOpenTagQuery: (tagId: String, tagName1: String, tagName2: String) -> Unit = { id, n1, _ ->
+        onOpenTag(ThreadTag(name = n1, tagId = id))
+    },
     onOpenSignIn: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenFriends: () -> Unit,
@@ -107,11 +113,14 @@ fun ProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenCloudflare: (url: String) -> Unit
 ) {
+    val context = LocalContext.current
     val cookieStore = SxsyApp.instance.cookieStore
     val historyStore = SxsyApp.instance.historyStore
     val isLoggedIn by cookieStore.isLoggedIn.collectAsState()
     val combinedHistory by historyStore.combinedHistory.collectAsState()
     val localPurchases by historyStore.purchaseHistory.collectAsState()
+    val favoriteTags by historyStore.favoriteTags.collectAsState()
+    val tagHistory by historyStore.tagHistory.collectAsState()
     val windowInfo = rememberAdaptiveWindowInfo()
 
     val selectedTabIdx = vm.profileSubTabIdx.coerceIn(0, PERSONAL_TAB_KEYS.lastIndex)
@@ -183,6 +192,7 @@ fun ProfileScreen(
             confirmButton = {
                 TextButton(onClick = {
                     historyStore.clearViews()
+                    historyStore.clearTagHistory()
                     showClearHistoryDialog = false
                 }) { Text("清空") }
             },
@@ -475,13 +485,19 @@ fun ProfileScreen(
                     profile?.threadCount,
                     profile?.replyCount,
                     combinedHistory.size,
+                    tagHistory.size,
+                    favoriteTags.size,
                     localPurchases.size
                 ) {
                     PERSONAL_TAB_KEYS.mapIndexed { idx, key ->
                         val cnt = when (key) {
                             "thread" -> profile?.threadCount?.takeIf { it.isNotBlank() && it != "0" }.orEmpty()
                             "reply" -> profile?.replyCount?.takeIf { it.isNotBlank() && it != "0" }.orEmpty()
-                            "view" -> if (combinedHistory.isNotEmpty()) combinedHistory.size.toString() else ""
+                            "favorite" -> if (favoriteTags.isNotEmpty()) "${favoriteTags.size}签" else ""
+                            "view" -> {
+                                val total = combinedHistory.size + tagHistory.size
+                                if (total > 0) total.toString() else ""
+                            }
                             "purchase" -> if (localPurchases.isNotEmpty()) localPurchases.size.toString() else ""
                             else -> ""
                         }
@@ -504,13 +520,14 @@ fun ProfileScreen(
                         val colCount = combinedHistory.count { it is HistoryEntry.CollectionItem }
                         CompactSubFilterBar(
                             items = listOf(
-                                "0" to "全部 ${combinedHistory.size}",
+                                "0" to "全部 ${combinedHistory.size + tagHistory.size}",
                                 "1" to "帖子 $threadCount",
-                                "2" to "淘专辑 $colCount"
+                                "2" to "淘专辑 $colCount",
+                                "3" to "标签 ${tagHistory.size}"
                             ),
                             selectedKey = historyFilter.toString(),
                             onSelect = { vm.profileHistoryFilter = it.toIntOrNull() ?: 0 },
-                            trailingAction = if (combinedHistory.isNotEmpty()) {
+                            trailingAction = if (combinedHistory.isNotEmpty() || tagHistory.isNotEmpty()) {
                                 {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -541,7 +558,8 @@ fun ProfileScreen(
                             items = listOf(
                                 "0" to "收藏帖子 ${bucket.items.size}",
                                 "1" to "收藏版块 ${vm.favoriteForums.size}",
-                                "2" to "订阅专辑 ${subscribedCollections.size}"
+                                "2" to "订阅专辑 ${subscribedCollections.size}",
+                                "3" to "收藏标签 ${favoriteTags.size}"
                             ),
                             selectedKey = favoriteSubTab.toString(),
                             onSelect = { vm.profileFavoriteSubTab = it.toIntOrNull() ?: 0 }
@@ -593,13 +611,14 @@ fun ProfileScreen(
                                     hasNext = bucket.hasNext,
                                     page = bucket.page,
                                     totalPages = bucket.totalPages,
-                                    onLoadNext = {
+                                    isExpanded = windowInfo.isExpanded,
+                                    onJumpPage = { target ->
                                         vm.loadProfile(
                                             typeKey = "thread",
                                             isRefresh = false,
                                             forceProfile = false,
-                                            page = bucket.page + 1,
-                                            append = true
+                                            page = target,
+                                            append = false
                                         )
                                     }
                                 )
@@ -648,13 +667,14 @@ fun ProfileScreen(
                                     hasNext = repliesBucket.hasNext,
                                     page = repliesBucket.page,
                                     totalPages = repliesBucket.totalPages,
-                                    onLoadNext = {
+                                    isExpanded = windowInfo.isExpanded,
+                                    onJumpPage = { target ->
                                         vm.loadProfile(
                                             typeKey = "reply",
                                             isRefresh = false,
                                             forceProfile = false,
-                                            page = repliesBucket.page + 1,
-                                            append = true
+                                            page = target,
+                                            append = false
                                         )
                                     }
                                 )
@@ -664,13 +684,18 @@ fun ProfileScreen(
                 }
 
                 "view" -> {
-                    if (filteredHistory.isEmpty()) {
+                    val showTags = historyFilter == 0 || historyFilter == 3
+                    val showOther = historyFilter != 3
+                    val visibleTags = if (showTags) tagHistory else emptyList()
+                    val visibleOther = if (showOther) filteredHistory else emptyList()
+                    if (visibleTags.isEmpty() && visibleOther.isEmpty()) {
                         item(key = "empty_history", span = StaggeredGridItemSpan.FullLine) {
                             Text(
                                 text = when (historyFilter) {
                                     1 -> "暂无帖子浏览足迹"
                                     2 -> "暂无淘专辑浏览足迹，点开任意淘专辑后会自动保存在这里"
-                                    else -> "暂无本地足迹，阅读帖子或浏览淘专辑后将自动保存在这里"
+                                    3 -> "暂无标签浏览足迹，点开任意标签后会自动记录页码与进度"
+                                    else -> "暂无本地足迹，阅读帖子、淘专辑或标签后将自动保存在这里"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -678,46 +703,85 @@ fun ProfileScreen(
                             )
                         }
                     } else {
-                        items(
-                            items = filteredHistory,
-                            key = {
-                                when (it) {
-                                    is HistoryEntry.ThreadItem -> "ht_${it.summary.tid}"
-                                    is HistoryEntry.CollectionItem -> "hc_${it.summary.ctid}"
-                                }
-                            },
-                            contentType = {
-                                when (it) {
-                                    is HistoryEntry.ThreadItem -> "history_thread"
-                                    is HistoryEntry.CollectionItem -> "history_col"
-                                }
-                            }
-                        ) { entry ->
-                            when (entry) {
-                                is HistoryEntry.ThreadItem -> {
-                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                        ThreadSummaryCard(
-                                            item = entry.summary,
-                                            onClick = { onOpenThread(entry.summary.tid, "") },
-                                            onBoardClick = onOpenBoard,
-                                            onAuthorClick = onOpenUser,
-                                            onTagClick = onOpenTag
+                        if (visibleTags.isNotEmpty()) {
+                            items(
+                                items = visibleTags,
+                                key = { "htag_${it.tagKey}" },
+                                contentType = { "history_tag" }
+                            ) { rec ->
+                                SxsyLocalTagBookmarkCard(
+                                    record = rec,
+                                    visitTimeText = historyStore.formatTagVisitTime(rec.lastVisitedAtMs),
+                                    showFavoriteToggle = true,
+                                    onClick = { onOpenTagQuery(rec.tagId, rec.tagName, rec.secondTagName) },
+                                    onToggleFavorite = {
+                                        val nowFav = historyStore.toggleTagFavorite(
+                                            tagId = rec.tagId,
+                                            tagName = rec.tagName,
+                                            secondTagName = rec.secondTagName,
+                                            currentPage = rec.lastPage,
+                                            serverPage = rec.lastServerPage,
+                                            totalPages = rec.totalPages,
+                                            newestFirst = rec.newestFirst,
+                                            scrollIndex = rec.scrollIndex,
+                                            scrollOffset = rec.scrollOffset,
+                                            anchorTid = rec.lastAnchorTid,
+                                            anchorTitle = rec.lastAnchorTitle,
+                                            itemPosition = rec.lastItemPosition,
+                                            pageItemCount = rec.pageItemCount
                                         )
-                                        IconButton(
-                                            onClick = { historyStore.removeView(entry.summary.tid) },
-                                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp)
-                                        ) {
-                                            Icon(Icons.Outlined.Close, contentDescription = "删除足迹", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                        }
+                                        Toast.makeText(
+                                            context,
+                                            if (nowFav) "已收藏标签 #${rec.tagName}" else "已取消收藏标签 #${rec.tagName}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    onRemove = { historyStore.removeTagHistory(rec.tagKey) }
+                                )
+                            }
+                        }
+                        if (visibleOther.isNotEmpty()) {
+                            items(
+                                items = visibleOther,
+                                key = {
+                                    when (it) {
+                                        is HistoryEntry.ThreadItem -> "ht_${it.summary.tid}"
+                                        is HistoryEntry.CollectionItem -> "hc_${it.summary.ctid}"
+                                    }
+                                },
+                                contentType = {
+                                    when (it) {
+                                        is HistoryEntry.ThreadItem -> "history_thread"
+                                        is HistoryEntry.CollectionItem -> "history_col"
                                     }
                                 }
+                            ) { entry ->
+                                when (entry) {
+                                    is HistoryEntry.ThreadItem -> {
+                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                            ThreadSummaryCard(
+                                                item = entry.summary,
+                                                onClick = { onOpenThread(entry.summary.tid, "") },
+                                                onBoardClick = onOpenBoard,
+                                                onAuthorClick = onOpenUser,
+                                                onTagClick = onOpenTag
+                                            )
+                                            IconButton(
+                                                onClick = { historyStore.removeView(entry.summary.tid) },
+                                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "删除足迹", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
 
-                                is HistoryEntry.CollectionItem -> {
-                                    CollectionHistoryCard(
-                                        item = entry.summary,
-                                        onClick = { onOpenCollection(entry.summary.ctid, entry.summary.name) },
-                                        onDelete = { historyStore.removeCollectionView(entry.summary.ctid) }
-                                    )
+                                    is HistoryEntry.CollectionItem -> {
+                                        CollectionHistoryCard(
+                                            item = entry.summary,
+                                            onClick = { onOpenCollection(entry.summary.ctid, entry.summary.name) },
+                                            onDelete = { historyStore.removeCollectionView(entry.summary.ctid) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -725,7 +789,7 @@ fun ProfileScreen(
                 }
 
                 "favorite" -> {
-                    if (vm.profileListLoading && bucket.items.isEmpty() && vm.favoriteForums.isEmpty() && subscribedCollections.isEmpty()) {
+                    if (favoriteSubTab != 3 && vm.profileListLoading && bucket.items.isEmpty() && vm.favoriteForums.isEmpty() && subscribedCollections.isEmpty()) {
                         item(key = "loading_fav", span = StaggeredGridItemSpan.FullLine) {
                             SxsyProfileLoadingRow()
                         }
@@ -751,13 +815,14 @@ fun ProfileScreen(
                                         hasNext = bucket.hasNext,
                                         page = bucket.page,
                                         totalPages = bucket.totalPages,
-                                        onLoadNext = {
+                                        isExpanded = windowInfo.isExpanded,
+                                        onJumpPage = { target ->
                                             vm.loadProfile(
                                                 typeKey = "favorite",
                                                 isRefresh = false,
                                                 forceProfile = false,
-                                                page = bucket.page + 1,
-                                                append = true
+                                                page = target,
+                                                append = false
                                             )
                                         }
                                     )
@@ -797,7 +862,7 @@ fun ProfileScreen(
                             }
                         }
 
-                        else -> {
+                        2 -> {
                             if (subscribedCollections.isEmpty()) {
                                 item(key = "empty_fav_col", span = StaggeredGridItemSpan.FullLine) {
                                     Text("您还没有订阅任何淘专辑，点进任意淘专辑即可点击「订阅专辑」", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp))
@@ -809,6 +874,27 @@ fun ProfileScreen(
                                         showCategoryBadge = true,
                                         onClick = { onOpenCollection(col.ctid, col.name) },
                                         onAuthorClick = onOpenUser
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            if (favoriteTags.isEmpty()) {
+                                item(key = "empty_fav_tags", span = StaggeredGridItemSpan.FullLine) {
+                                    Text("您还没有本地收藏任何标签，点进任意标签点击右上角星标即可收藏并记录页码进度", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp))
+                                }
+                            } else {
+                                items(favoriteTags, key = { "fav_tag_${it.tagKey}" }) { rec ->
+                                    SxsyLocalTagBookmarkCard(
+                                        record = rec,
+                                        visitTimeText = historyStore.formatTagVisitTime(rec.lastVisitedAtMs),
+                                        showFavoriteToggle = false,
+                                        onClick = { onOpenTagQuery(rec.tagId, rec.tagName, rec.secondTagName) },
+                                        onRemove = {
+                                            historyStore.removeTagFavorite(rec.tagKey)
+                                            Toast.makeText(context, "已取消收藏标签 #${rec.tagName}", Toast.LENGTH_SHORT).show()
+                                        }
                                     )
                                 }
                             }
@@ -912,26 +998,19 @@ private fun SxsyProfilePagingFooter(
     hasNext: Boolean,
     page: Int,
     totalPages: Int,
-    onLoadNext: () -> Unit
+    isExpanded: Boolean,
+    onJumpPage: (Int) -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        when {
-            loadingMore -> CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-            hasNext -> OutlinedButton(onClick = onLoadNext) {
-                Text("加载第 ${page + 1} 页 (共 $totalPages 页)")
-            }
-            else -> Text(
-                text = "第 $page / $totalPages 页 · 已到底部",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    PaginationBar(
+        page = page,
+        totalPages = totalPages,
+        hasNext = hasNext,
+        loading = loadingMore,
+        isExpanded = isExpanded,
+        onPrev = { onJumpPage((page - 1).coerceAtLeast(1)) },
+        onNext = { onJumpPage(page + 1) },
+        onJumpPage = onJumpPage
+    )
 }
 
 @Composable

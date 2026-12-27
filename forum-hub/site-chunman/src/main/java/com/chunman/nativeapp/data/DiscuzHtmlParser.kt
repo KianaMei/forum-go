@@ -31,7 +31,7 @@ object DiscuzHtmlParser {
     private val APERPAGE_REGEX = Regex("""var\s+ainuo_forum_aperpage\s*=\s*(\d+)""")
     private val DISCUZ_UID_REGEX = Regex("""discuz_uid\s*=\s*'(\d+)'""")
     private val TITLE_WORDS_REGEX = Regex("""字数[：:]\s*(\d+)""")
-    private val LIKES_NUM_REGEX = Regex("""id="ainuozannum"[^>]*>(\d+)<""")
+    private val LIKES_NUM_REGEX = Regex("""id=["']ainuozannum["'][^>]*>\s*(\d+)\s*<""")
     private val BG_URL_REGEX = Regex("""url\((['"]?)([^'")]+)\1\)""")
 
     /**
@@ -512,16 +512,32 @@ object DiscuzHtmlParser {
      * skips comment floors and heavy content decryption when title already carries word count.
      */
     fun parseThreadMeta(html: String, baseUrl: String, tid: String): ThreadMeta {
-        // Slice only up to comments section so Jsoup never parses 20+ comment floors
+        // Slice up to the 2nd floor so Jsoup skips comment floors without truncating long 0-reply posts
         val replyMarker = html.indexOf("plcnotfirst")
-        val slice = if (replyMarker > 0) html.substring(0, replyMarker) else html.take(45_000)
+        val slice = if (replyMarker > 0) html.substring(0, replyMarker) else html.take(250_000)
         val doc = Jsoup.parse(slice, baseUrl)
 
         val boardLink = doc.selectFirst(".ainuo_vtitle .bankuai a[href*=\"fid=\"]")
+            ?: doc.selectFirst("a[href*=\"mod=forumdisplay\"][href*=\"fid=\"]")
         val boardName = boardLink?.text()?.trim().orEmpty()
         val fid = boardLink?.attr("href")?.let { extractId(FID_REGEX, it) }.orEmpty()
         val categoryName = doc.selectFirst(".ainuo_vtitle .info .flei")?.text()?.trim().orEmpty()
-        val tags = parseThreadTags(doc, baseUrl)
+        var tags = parseThreadTags(doc, baseUrl)
+        if (tags.isEmpty()) {
+            val tagIdx = html.indexOf("av_tag")
+            if (tagIdx >= 0) {
+                val tagFragment = html.substring(
+                    (tagIdx - 64).coerceAtLeast(0),
+                    (tagIdx + 8192).coerceAtMost(html.length)
+                )
+                tags = parseThreadTags(Jsoup.parseBodyFragment(tagFragment, baseUrl), baseUrl)
+            }
+        }
+
+        val authorUid = doc.selectFirst("div.plc[id^=\"pid\"] a[href*=\"uid=\"], .ainuo_avatar a[href*=\"uid=\"]")
+            ?.attr("href")
+            ?.let { extractId(UID_REGEX, it) }
+            .orEmpty()
 
         val infoRight = doc.select(".ainuo_vtitle .info span.y")
         val viewsText = infoRight.getOrNull(0)?.text()?.trim().orEmpty()
@@ -533,23 +549,32 @@ object DiscuzHtmlParser {
             ?: doc.getElementById("ainuozannum")?.text()?.trim()?.toIntOrNull()
             ?: 0
 
+        val msgEl = doc.selectFirst("div.plc[id^=\"pid\"] div.message")
+        val deiyg = msgEl?.getElementById("content_deiyg")
+        val decryptedHtml = if (deiyg != null) {
+            val scriptText = msgEl.select("script").joinToString("\n") { it.data().ifBlank { it.html() } }
+            val enc = ENCRYPTED_STRING_REGEX.find(scriptText)?.groupValues?.getOrNull(1)
+            enc?.let { decryptProtectedContent(it) }
+        } else {
+            null
+        }
+        val decryptedDoc = if (!decryptedHtml.isNullOrBlank()) {
+            Jsoup.parseBodyFragment(decryptedHtml, baseUrl)
+        } else {
+            null
+        }
+
         val titleText = doc.selectFirst(".ainuo_vtitle .tit h1")?.text().orEmpty()
         val titleWordCount = TITLE_WORDS_REGEX.find(titleText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
         val wordCount = if (titleWordCount > 0) {
             titleWordCount
+        } else if (decryptedDoc != null) {
+            decryptedDoc.text().count { !it.isWhitespace() }
         } else {
-            val msgEl = doc.selectFirst("div.plc[id^=\"pid\"] div.message")
-            val deiyg = msgEl?.getElementById("content_deiyg")
-            if (deiyg != null) {
-                // Estimate non-whitespace chars without full block-tree building
-                val scriptText = msgEl.select("script").joinToString("\n") { it.data().ifBlank { it.html() } }
-                val enc = ENCRYPTED_STRING_REGEX.find(scriptText)?.groupValues?.getOrNull(1)
-                val dec = enc?.let { decryptProtectedContent(it) }
-                if (!dec.isNullOrBlank()) Jsoup.parseBodyFragment(dec).text().count { !it.isWhitespace() } else 0
-            } else {
-                msgEl?.text()?.count { !it.isWhitespace() } ?: 0
-            }
+            msgEl?.text()?.count { !it.isWhitespace() } ?: 0
         }
+
+        val thumbnails = extractPostPreviewImages(msgEl, decryptedDoc, baseUrl)
 
         return ThreadMeta(
             tid = tid,
@@ -560,8 +585,66 @@ object DiscuzHtmlParser {
             viewsText = viewsText,
             repliesCount = repliesCount,
             likesCount = likesCount,
-            wordCount = wordCount
+            wordCount = wordCount,
+            authorUid = authorUid,
+            thumbnails = thumbnails,
+            hasImagesChecked = true
         )
+    }
+
+    private fun extractPostPreviewImages(
+        msgEl: Element?,
+        decryptedDoc: Document?,
+        baseUrl: String,
+        maxImages: Int = 24
+    ): List<String> {
+        val out = LinkedHashSet<String>()
+
+        fun collectFrom(root: Element?) {
+            if (root == null || out.size >= maxImages) return
+            for (img in root.select("img")) {
+                if (out.size >= maxImages) break
+                val raw = img.attr("zoomfile")
+                    .ifBlank { img.attr("file") }
+                    .ifBlank { img.attr("data-original") }
+                    .ifBlank { img.attr("data-src") }
+                    .ifBlank { img.attr("src") }
+                    .trim()
+                if (raw.isBlank() || raw.startsWith("data:", ignoreCase = true)) continue
+                if (img.hasAttr("smilieid")) continue
+                val lower = raw.lowercase()
+                if (lower.contains("smiley") ||
+                    lower.contains("smilies") ||
+                    lower.contains("noavatar") ||
+                    lower.contains("/avatar") ||
+                    lower.contains("static/image/common/") ||
+                    lower.contains("static/image/filetype/") ||
+                    lower.contains("loading.gif") ||
+                    lower.endsWith("/none.gif")
+                ) {
+                    continue
+                }
+                val resolved = AppConfig.resolveUrl(baseUrl, raw)
+                if (resolved.isNotBlank()) {
+                    out.add(resolved)
+                }
+            }
+        }
+
+        // 1. Decrypted main content images first (if post uses content_deiyg)
+        collectFrom(decryptedDoc?.body())
+        // 2. Plain images inside div.message
+        collectFrom(msgEl)
+        // 3. Attachment image containers in the OP floor (outside div.message)
+        val floorEl = msgEl?.parent()
+        if (floorEl != null && out.size < maxImages) {
+            for (container in floorEl.select(".img_list, .ainuo_attach, .mbn, .pattl")) {
+                collectFrom(container)
+                if (out.size >= maxImages) break
+            }
+        }
+
+        return out.toList()
     }
 
     private fun parseThreadTags(doc: Document, baseUrl: String): List<ThreadTag> {
@@ -1013,11 +1096,13 @@ object DiscuzHtmlParser {
             doc.select(".pg a[href*=\"page=\"]").any {
                 (extractId(PAGE_REGEX, it.attr("href")).toIntOrNull() ?: 0) > page
             }
+        val totalPages = parseTotalPages(doc, html, page, hasNext)
 
         return FollowPage(
             authors = authors,
             items = items,
             page = page,
+            totalPages = totalPages,
             hasNext = hasNext,
             requiresLogin = false
         )
@@ -1932,11 +2017,21 @@ object DiscuzHtmlParser {
         }
 
         val hasNext = doc.select("a").any { it.text().contains("下一页") }
+        val maxSearchP = doc.select("a[href*=\"p=\"]").mapNotNull { a ->
+            Regex("""[?&]p=(\d+)""").find(a.attr("href"))?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }.maxOrNull() ?: 0
+        val totalPages = maxOf(
+            parseTotalPages(doc, html, page, hasNext),
+            maxSearchP,
+            if (hasNext) page + 1 else page,
+            1
+        )
         return SearchPage(
             query = query,
             items = items,
             page = page,
-            hasNext = hasNext
+            hasNext = hasNext,
+            totalPages = totalPages
         )
     }
 

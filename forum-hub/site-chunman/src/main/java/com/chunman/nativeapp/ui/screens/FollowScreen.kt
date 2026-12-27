@@ -56,6 +56,7 @@ import com.chunman.nativeapp.data.ThreadTag
 import com.chunman.nativeapp.ui.components.CookieImportDialog
 import com.chunman.nativeapp.ui.components.LoadingView
 import com.chunman.nativeapp.ui.components.LoginRequiredCard
+import com.chunman.nativeapp.ui.components.PaginationBar
 import com.chunman.nativeapp.ui.components.StatItem
 import com.chunman.nativeapp.ui.components.StateErrorView
 import com.chunman.nativeapp.ui.components.ThumbnailStrip
@@ -374,24 +375,24 @@ fun FollowScreen(
                         }
                     }
 
-                    if (page.hasNext || vm.followLoadingMore) {
+                    if (page.items.isNotEmpty() || page.page > 1) {
                         item(key = "follow_footer", span = StaggeredGridItemSpan.FullLine) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                if (vm.followLoadingMore) {
-                                    CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
-                                } else {
-                                    OutlinedButton(onClick = { vm.loadFollow(page = page.page + 1, append = true) }) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("加载第 ${page.page + 1} 页")
-                                    }
+                            PaginationBar(
+                                page = page.page,
+                                totalPages = page.totalPages,
+                                hasNext = page.hasNext,
+                                loading = vm.followLoading || vm.followLoadingMore,
+                                isExpanded = windowInfo.isExpanded,
+                                onPrev = {
+                                    vm.loadFollow(page = (page.page - 1).coerceAtLeast(1), append = false)
+                                },
+                                onNext = {
+                                    vm.loadFollow(page = page.page + 1, append = false)
+                                },
+                                onJumpPage = { target ->
+                                    vm.loadFollow(page = target, append = false)
                                 }
-                            }
+                            )
                         }
                     }
                 }

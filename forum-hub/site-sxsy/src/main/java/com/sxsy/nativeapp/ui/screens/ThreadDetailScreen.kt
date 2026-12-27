@@ -166,6 +166,7 @@ import com.sxsy.nativeapp.ui.components.AttachmentCard
 import com.sxsy.nativeapp.ui.components.ImageViewerDialog
 import com.sxsy.nativeapp.ui.components.JumpToPageDialog
 import com.sxsy.nativeapp.ui.components.LoadingView
+import com.sxsy.nativeapp.ui.components.PaginationBar
 import com.sxsy.nativeapp.ui.components.ReplyComposerSheet
 import com.sxsy.nativeapp.ui.components.StateErrorView
 import com.sxsy.nativeapp.ui.components.TonalCircleIconButton
@@ -1343,7 +1344,10 @@ fun ThreadDetailScreen(
                         returnAnchorStack.clear()
                         loadThread(currentPage + 1, commentsOnly = true)
                     },
-                    onJumpPageClick = { showJumpDialog = true },
+                    onJumpPage = { target ->
+                        returnAnchorStack.clear()
+                        loadThread(target, commentsOnly = true)
+                    },
                     onLikeComment = handleSupportComment,
                     onReplyComment = { openReplyComposer(it) },
                     onEditComment = handleEditComment,
@@ -1625,7 +1629,7 @@ fun ThreadDetailScreen(
                             },
                             onPrevPage = { loadThread((currentPage - 1).coerceAtLeast(1)) },
                             onNextPage = { loadThread(currentPage + 1) },
-                            onJumpPageClick = { showJumpDialog = true },
+                            onJumpPage = { target -> loadThread(target) },
                             onManualShield = {
                                 onOpenCloudflare("${settingsStore.activeBaseUrl()}/forum.php?mod=viewthread&tid=$tid&page=$currentPage&mobile=2")
                             },
@@ -1707,7 +1711,10 @@ fun ThreadDetailScreen(
                                         returnAnchorStack.clear()
                                         loadThread(currentPage + 1, commentsOnly = true)
                                     },
-                                    onJumpPageClick = { showJumpDialog = true },
+                                    onJumpPage = { target ->
+                                        returnAnchorStack.clear()
+                                        loadThread(target, commentsOnly = true)
+                                    },
                                     onLikeComment = handleSupportComment,
                                     onReplyComment = { openReplyComposer(it) },
                                     onEditComment = handleEditComment,
@@ -1944,7 +1951,7 @@ private fun MainPostPane(
     onBuyThread: () -> Unit,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
-    onJumpPageClick: () -> Unit,
+    onJumpPage: (Int) -> Unit,
     onManualShield: () -> Unit,
     onReloadThread: () -> Unit
 ) {
@@ -2339,24 +2346,18 @@ private fun MainPostPane(
                         }
                     }
 
-                    if (data.totalPages > 1) {
+                    if (data.totalPages > 1 || currentPage > 1) {
                         item(key = "onlyop_pager") {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    TextButton(enabled = currentPage > 1, onClick = onPrevPage) { Text("上一页") }
-                                    TextButton(onClick = onJumpPageClick) { Text("第 $currentPage / ${data.totalPages} 页 (跳页)") }
-                                    TextButton(enabled = data.hasNext, onClick = onNextPage) { Text("下一页") }
-                                }
-                            }
+                            PaginationBar(
+                                page = currentPage,
+                                totalPages = data.totalPages,
+                                hasNext = data.hasNext,
+                                loading = false,
+                                isExpanded = isExpanded,
+                                onPrev = onPrevPage,
+                                onNext = onNextPage,
+                                onJumpPage = onJumpPage
+                            )
                         }
                     }
                 }
@@ -2497,7 +2498,7 @@ private fun CommentsPane(
     onOpenAuthor: (uid: String, name: String) -> Unit,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
-    onJumpPageClick: () -> Unit,
+    onJumpPage: (Int) -> Unit,
     onLikeComment: (PostFloor) -> Unit,
     onReplyComment: (PostFloor) -> Unit,
     onEditComment: (PostFloor) -> Unit,
@@ -2725,19 +2726,21 @@ private fun CommentsPane(
         }
 
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp)
         ) {
-            TextButton(enabled = page > 1 && !loading, onClick = onPrevPage) { Text("上一页") }
-            TextButton(enabled = data.totalPages > 1 && !loading, onClick = onJumpPageClick) {
-                Text("第 $page / ${data.totalPages} 页${if (data.totalPages > 1) " ▾" else ""}")
-            }
-            TextButton(enabled = data.hasNext && !loading, onClick = onNextPage) { Text("下一页") }
+            PaginationBar(
+                page = page,
+                totalPages = data.totalPages,
+                hasNext = data.hasNext,
+                loading = loading,
+                onPrev = onPrevPage,
+                onNext = onNextPage,
+                onJumpPage = onJumpPage
+            )
         }
     }
 }

@@ -136,6 +136,7 @@ import com.chunman.nativeapp.data.ThreadTag
 import com.chunman.nativeapp.ui.components.CompactJumpToPageDialog
 import com.chunman.nativeapp.ui.components.ImageViewerDialog
 import com.chunman.nativeapp.ui.components.LoadingView
+import com.chunman.nativeapp.ui.components.PaginationBar
 import com.chunman.nativeapp.ui.components.PurchaseCard
 import com.chunman.nativeapp.ui.components.StateErrorView
 import com.chunman.nativeapp.ui.components.TonalCircleIconButton
@@ -941,7 +942,10 @@ fun ThreadDetailScreen(
                         returnAnchorStack.clear()
                         loadThread(commentPage + 1, commentsOnly = true)
                     },
-                    onJumpPageClick = { showCommentJumpDialog = true },
+                    onJumpPage = { target ->
+                        returnAnchorStack.clear()
+                        loadThread(target, commentsOnly = true)
+                    },
                     onLikeComment = handleSupportComment,
                     onReplyComment = { openReplyComposer(it) },
                     onEditComment = handleEditComment,
@@ -1253,7 +1257,10 @@ fun ThreadDetailScreen(
                                         returnAnchorStack.clear()
                                         loadThread(commentPage + 1, commentsOnly = true)
                                     },
-                                    onJumpPageClick = { showCommentJumpDialog = true },
+                                    onJumpPage = { target ->
+                                        returnAnchorStack.clear()
+                                        loadThread(target, commentsOnly = true)
+                                    },
                                     onLikeComment = handleSupportComment,
                                     onReplyComment = { openReplyComposer(it) },
                                     onEditComment = handleEditComment,
@@ -2016,7 +2023,7 @@ private fun CommentsPane(
     onOpenAuthor: (uid: String, name: String) -> Unit,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
-    onJumpPageClick: () -> Unit,
+    onJumpPage: (Int) -> Unit,
     onLikeComment: (PostFloor) -> Unit,
     onReplyComment: (PostFloor) -> Unit,
     onEditComment: (PostFloor) -> Unit,
@@ -2324,25 +2331,21 @@ private fun CommentsPane(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
         )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp)
         ) {
-            TextButton(enabled = page > 1 && !loading, onClick = onPrevPage) { Text("上一页") }
-            TextButton(
-                enabled = (data.totalPages > 1 || page > 1) && !loading,
-                onClick = onJumpPageClick
-            ) {
-                Text(
-                    text = "第 $page / ${maxOf(data.totalPages, page)} 页",
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-            TextButton(enabled = data.hasNext && !loading, onClick = onNextPage) { Text("下一页") }
+            PaginationBar(
+                page = page,
+                totalPages = data.totalPages,
+                hasNext = data.hasNext,
+                loading = loading,
+                onPrev = onPrevPage,
+                onNext = onNextPage,
+                onJumpPage = onJumpPage
+            )
         }
     }
 }

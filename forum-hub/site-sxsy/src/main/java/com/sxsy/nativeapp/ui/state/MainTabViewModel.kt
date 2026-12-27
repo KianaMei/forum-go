@@ -136,6 +136,12 @@ class TagHubCacheState {
 class TagDetailCacheState(initialSecondTag: String) {
     val secondTagInputState = mutableStateOf(initialSecondTag)
     val activeSecondTagState = mutableStateOf(initialSecondTag)
+    val newestFirstState = mutableStateOf(true)
+    val serverTotalPagesMap = mutableStateMapOf<String, Int>()
+    val serverAscendingMap = mutableStateMapOf<String, Boolean>()
+    val initializedKeys = mutableStateMapOf<String, Boolean>()
+    val resumedBannerState = mutableStateOf<String?>(null)
+    val lastAnchorTidState = mutableStateOf("")
     val buckets = mutableStateMapOf<String, TagDetailPage>()
     val gridState = LazyStaggeredGridState()
 }
@@ -491,9 +497,10 @@ class MainTabViewModel(
         val key = collectionBucketKey(tabIndex, order)
         val prev = collectionBuckets[key]
         viewModelScope.launch {
+            val isPageSwitch = !isRefresh && !append && !prev?.items.isNullOrEmpty()
             when {
                 isRefresh -> collectionRefreshing = true
-                append -> collectionLoadingMore = true
+                append || isPageSwitch -> collectionLoadingMore = true
                 else -> collectionLoading = true
             }
             collectionError = null
@@ -512,7 +519,7 @@ class MainTabViewModel(
                         hasNext = res.hasNext,
                         loaded = true
                     )
-                    if (!append && isRefresh) {
+                    if (!append) {
                         getCollectionGridState(key).scrollToItem(0)
                     }
                     scheduleSnapshotSave()
@@ -601,7 +608,7 @@ class MainTabViewModel(
     var profileFavoriteSubTab: Int
         get() = _profileFavoriteSubTab
         set(value) {
-            val clamped = value.coerceIn(0, 2)
+            val clamped = value.coerceIn(0, 3)
             if (_profileFavoriteSubTab != clamped) {
                 _profileFavoriteSubTab = clamped
                 scheduleSnapshotSave()
@@ -611,7 +618,7 @@ class MainTabViewModel(
     var profileHistoryFilter: Int
         get() = _profileHistoryFilter
         set(value) {
-            val clamped = value.coerceIn(0, 2)
+            val clamped = value.coerceIn(0, 3)
             if (_profileHistoryFilter != clamped) {
                 _profileHistoryFilter = clamped
                 scheduleSnapshotSave()
@@ -702,8 +709,8 @@ class MainTabViewModel(
                 }
             }
             _profileSubTabIdx = snap.profileSubTabIdx.coerceIn(0, 4)
-            _profileFavoriteSubTab = snap.profileFavoriteSubTab.coerceIn(0, 2)
-            _profileHistoryFilter = snap.profileHistoryFilter.coerceIn(0, 2)
+            _profileFavoriteSubTab = snap.profileFavoriteSubTab.coerceIn(0, 3)
+            _profileHistoryFilter = snap.profileHistoryFilter.coerceIn(0, 3)
             snap.personalBuckets.orEmpty().forEach { (key, bucket) ->
                 val items = bucket.items.orEmpty()
                 if (items.isNotEmpty() || bucket.loaded) {
@@ -884,9 +891,16 @@ class MainTabViewModel(
     ) {
         if (!cookieStore.isLoggedIn.value) return
         viewModelScope.launch {
+            val hasExistingItems = when (typeKey) {
+                "favorite" -> !personalBuckets["favorite"]?.items.isNullOrEmpty()
+                "thread" -> !personalBuckets["thread"]?.items.isNullOrEmpty()
+                "reply" -> personalReplies.items.isNotEmpty()
+                else -> false
+            }
+            val isPageSwitch = !isRefresh && !append && hasExistingItems && !forceProfile
             when {
                 isRefresh -> profileRefreshing = true
-                append -> profileLoadingMore = true
+                append || isPageSwitch -> profileLoadingMore = true
                 else -> profileListLoading = true
             }
             if (!append) profileError = null
@@ -924,11 +938,12 @@ class MainTabViewModel(
                                 hasNext = res.hasNext,
                                 loaded = true
                             )
+                            if (isPageSwitch) profileGridState.scrollToItem(0)
                         }
                         .onFailure {
                             if (!append && prev?.items.isNullOrEmpty()) profileError = it
                         }
-                    if (!append) {
+                    if (!append && !isPageSwitch) {
                         runCatching { repo.fetchUserFavoriteForums() }.onSuccess {
                             favoriteForums = it
                             favoriteForumsLoaded = true
@@ -964,6 +979,7 @@ class MainTabViewModel(
                                 hasNext = res.hasNext,
                                 loaded = true
                             )
+                            if (isPageSwitch) profileGridState.scrollToItem(0)
                         }
                         .onFailure {
                             if (!append && prev?.items.isNullOrEmpty()) profileError = it
@@ -987,6 +1003,7 @@ class MainTabViewModel(
                                 hasNext = res.hasNext,
                                 loaded = true
                             )
+                            if (isPageSwitch) profileGridState.scrollToItem(0)
                         }
                         .onFailure {
                             if (!append && prev.items.isEmpty()) profileError = it

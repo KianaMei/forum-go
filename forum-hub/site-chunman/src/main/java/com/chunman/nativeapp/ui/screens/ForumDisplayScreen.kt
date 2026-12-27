@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chunman.nativeapp.ChunmanApp
 import com.chunman.nativeapp.ui.components.LoadingView
+import com.chunman.nativeapp.ui.components.PaginationBar
 import com.chunman.nativeapp.ui.components.StateErrorView
 import com.chunman.nativeapp.ui.components.ThreadSummaryCard
 import com.chunman.nativeapp.ui.components.TonalCircleIconButton
@@ -145,8 +146,9 @@ fun ForumDisplayContent(
 
     fun load(page: Int, append: Boolean, isRefresh: Boolean = false) {
         scope.launch {
+            val isPageSwitch = !isRefresh && !append && cache.threads.isNotEmpty()
             if (isRefresh) refreshing = true
-            else if (append) loadingMore = true
+            else if (append || isPageSwitch) loadingMore = true
             else loading = true
             error = null
 
@@ -172,7 +174,7 @@ fun ForumDisplayContent(
                             loaded = true
                         )
                     )
-                    if (!append && isRefresh) {
+                    if (!append) {
                         gridState.scrollToItem(0)
                     }
                 }
@@ -205,20 +207,6 @@ fun ForumDisplayContent(
     LaunchedEffect(shieldVerifiedTick) {
         if (shieldVerifiedTick > initialShieldTick && (error != null || cache.threads.isEmpty())) {
             load(page = 1, append = false, isRefresh = cache.threads.isNotEmpty())
-        }
-    }
-
-    val shouldLoadMore by remember(fid, cache.page, cache.hasNext, loading, loadingMore) {
-        derivedStateOf {
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 5 && cache.hasNext && !loading && !loadingMore
-        }
-    }
-
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) {
-            load(page = cache.page + 1, append = true)
         }
     }
 
@@ -304,31 +292,26 @@ fun ForumDisplayContent(
                             }
 
                             item(key = "board_footer", span = StaggeredGridItemSpan.FullLine) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    when {
-                                        loadingMore -> CircularProgressIndicator(
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-
-                                        cache.hasNext -> OutlinedButton(onClick = { load(cache.page + 1, append = true) }) {
-                                            Text("加载第 ${cache.page + 1} 页 (共 ${cache.totalPages} 页)")
-                                        }
-
-                                        else -> Text(
-                                            text = "已到底部 · 第 ${cache.page} / ${cache.totalPages} 页",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                PaginationBar(
+                                    page = cache.page,
+                                    totalPages = cache.totalPages,
+                                    hasNext = cache.hasNext,
+                                    loading = loading || loadingMore,
+                                    isExpanded = windowInfo.isExpanded,
+                                    onPrev = {
+                                        val target = (cache.page - 1).coerceAtLeast(1)
+                                        load(target, append = false)
+                                        scope.launch { gridState.scrollToItem(0) }
+                                    },
+                                    onNext = {
+                                        load(cache.page + 1, append = false)
+                                        scope.launch { gridState.scrollToItem(0) }
+                                    },
+                                    onJumpPage = { target ->
+                                        load(target, append = false)
+                                        scope.launch { gridState.scrollToItem(0) }
                                     }
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
+                                )
                             }
                         }
                     }

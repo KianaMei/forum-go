@@ -227,6 +227,7 @@ object ChunmanSiteModule : SiteModule {
                 accountId = identity.accountId,
                 accountLabel = identity.displayTitle(),
                 items = mapped,
+                totalPages = res.totalPages,
                 hasNext = res.hasNext
             )
         }.getOrElse { err ->
@@ -694,6 +695,7 @@ private fun ChunmanNavRoot(
                             onOpenBoard = ::navigateToBoard,
                             onOpenUser = ::navigateToUser,
                             onOpenFollowUsers = ::navigateToFollowUsers,
+                            onOpenTag = ::navigateToTag,
                             onOpenSignIn = { navController.navigate("signin") },
                             onOpenMessages = { navController.navigate("messages") },
                             onOpenLoginVerify = ::navigateToLoginVerify,
@@ -1120,6 +1122,9 @@ private fun ChunmanNavRoot(
                 tabVm = tabVm,
                 onBack = { navController.popBackStack() },
                 onOpenThread = ::navigateToThread,
+                onOpenBoard = ::navigateToBoard,
+                onOpenUser = ::navigateToUser,
+                onOpenTag = ::navigateToTag,
                 onOpenSettings = { navController.navigate("settings") },
                 onOpenShieldVerify = { url -> navigateToShieldVerify(url) }
             )

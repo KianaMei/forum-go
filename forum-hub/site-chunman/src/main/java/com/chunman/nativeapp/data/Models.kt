@@ -100,7 +100,12 @@ data class ThreadSummary(
     val likesCount: String,
     val repliesCount: String,
     val thumbnails: List<String>,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val fid: String = "",
+    val boardName: String = "",
+    val categoryName: String = "",
+    val tags: List<ThreadTag> = emptyList(),
+    val wordCount: Int = 0
 )
 
 @Immutable
@@ -182,7 +187,10 @@ data class ThreadMeta(
     val viewsText: String = "",
     val repliesCount: Int = 0,
     val likesCount: Int = 0,
-    val wordCount: Int = 0
+    val wordCount: Int = 0,
+    val authorUid: String = "",
+    val thumbnails: List<String> = emptyList(),
+    val hasImagesChecked: Boolean = false
 )
 
 @Immutable
@@ -284,6 +292,7 @@ data class FollowPage(
     val authors: List<FollowedAuthor>,
     val items: List<FollowItem>,
     val page: Int = 1,
+    val totalPages: Int = 1,
     val hasNext: Boolean = false,
     val requiresLogin: Boolean = false
 )
@@ -549,7 +558,9 @@ data class TagThreadsPage(
     val threads: List<ThreadSummary>,
     val page: Int = 1,
     val totalPages: Int = 1,
-    val hasNext: Boolean = false
+    val hasNext: Boolean = false,
+    val serverPage: Int = page,
+    val newestFirst: Boolean = true
 )
 
 @Immutable
@@ -568,7 +579,8 @@ data class SearchPage(
     val query: String,
     val items: List<SearchResultItem>,
     val page: Int,
-    val hasNext: Boolean
+    val hasNext: Boolean,
+    val totalPages: Int = 1
 )
 
 data class UpdateInfo(

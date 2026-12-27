@@ -1056,26 +1056,97 @@ class ForumRepository(
     suspend fun fetchTagThreads(
         tagUrl: String,
         tagName: String,
-        page: Int = 1
+        page: Int = 1,
+        newestFirst: Boolean = true,
+        knownServerTotalPages: Int = 0,
+        explicitServerPage: Int = 0
     ): TagThreadsPage = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val resolved = AppConfig.resolveUrl(base, tagUrl)
-        var url = if (resolved.contains("type=thread")) {
-            resolved
-        } else if (resolved.contains("?")) {
-            "$resolved&type=thread"
-        } else {
-            "$base/misc.php?mod=tag&name=${URLEncoder.encode(tagName, "UTF-8")}&type=thread"
+        val baseTagUrl = when {
+            resolved.contains("type=thread") -> resolved
+            resolved.contains("?") -> "$resolved&type=thread"
+            else -> "$base/misc.php?mod=tag&name=${URLEncoder.encode(tagName, "UTF-8")}&type=thread"
+        }.replace(Regex("""([?&])page=\d+"""), "$1").replace("?&", "?").replace("&&", "&").trimEnd('&', '?')
+
+        suspend fun fetchRaw(serverPage: Int): TagThreadsPage {
+            val url = if (serverPage > 1) "$baseTagUrl&page=$serverPage" else baseTagUrl
+            val html = executeGet(url)
+            return DiscuzHtmlParser.parseTagThreads(html, base, tagName, resolved.ifBlank { baseTagUrl }, serverPage)
         }
-        if (page > 1) {
-            url = if (url.contains("page=")) {
-                url.replace(Regex("""([?&])page=\d+"""), "$1page=$page")
-            } else {
-                "$url&page=$page"
+
+        if (!newestFirst) {
+            val targetSp = if (explicitServerPage > 0) explicitServerPage else page.coerceAtLeast(1)
+            val raw = fetchRaw(targetSp)
+            return@withContext raw.copy(
+                page = targetSp,
+                serverPage = targetSp,
+                newestFirst = false
+            )
+        }
+
+        // Chunman's misc.php?mod=tag returns threads strictly ascending by tid (oldest on page 1, newest on last page).
+        // Map logical newest-first page L (1..T) -> serverPage = T - L + 1 and reverse items within the page.
+        val needProbeTotal = knownServerTotalPages <= 0 || page <= 1 || explicitServerPage > 0
+        if (needProbeTotal) {
+            val p1Raw = fetchRaw(1)
+            val serverTotal = p1Raw.totalPages.coerceAtLeast(1)
+            if (serverTotal <= 1) {
+                return@withContext p1Raw.copy(
+                    threads = p1Raw.threads.reversed(),
+                    page = 1,
+                    totalPages = 1,
+                    hasNext = false,
+                    serverPage = 1,
+                    newestFirst = true
+                )
             }
+            if (explicitServerPage > 0) {
+                val targetSp = explicitServerPage.coerceIn(1, serverTotal)
+                val resolvedLogicalPage = (serverTotal - targetSp + 1).coerceIn(1, serverTotal)
+                val targetRaw = if (targetSp == 1) p1Raw else fetchRaw(targetSp)
+                return@withContext targetRaw.copy(
+                    tagName = targetRaw.tagName.ifBlank { p1Raw.tagName },
+                    threads = targetRaw.threads.reversed(),
+                    page = resolvedLogicalPage,
+                    totalPages = serverTotal,
+                    hasNext = resolvedLogicalPage < serverTotal,
+                    serverPage = targetSp,
+                    newestFirst = true
+                )
+            }
+            val safeLogical = page.coerceIn(1, serverTotal)
+            var targetSp = (serverTotal - safeLogical + 1).coerceIn(1, serverTotal)
+            var effectiveTotal = serverTotal
+            var targetRaw = if (targetSp == 1) p1Raw else fetchRaw(targetSp)
+            if (safeLogical == 1 && targetRaw.threads.isEmpty() && targetSp > 1) {
+                targetSp -= 1
+                effectiveTotal = targetSp
+                targetRaw = if (targetSp == 1) p1Raw else fetchRaw(targetSp)
+            }
+            return@withContext targetRaw.copy(
+                tagName = targetRaw.tagName.ifBlank { p1Raw.tagName },
+                threads = targetRaw.threads.reversed(),
+                page = safeLogical,
+                totalPages = effectiveTotal,
+                hasNext = safeLogical < effectiveTotal,
+                serverPage = targetSp,
+                newestFirst = true
+            )
         }
-        val html = executeGet(url)
-        DiscuzHtmlParser.parseTagThreads(html, base, tagName, resolved, page)
+
+        val serverTotal = knownServerTotalPages.coerceAtLeast(1)
+        val safeLogical = page.coerceIn(1, serverTotal)
+        val targetSp = (serverTotal - safeLogical + 1).coerceIn(1, serverTotal)
+        val targetRaw = fetchRaw(targetSp)
+        targetRaw.copy(
+            threads = targetRaw.threads.reversed(),
+            page = safeLogical,
+            totalPages = serverTotal,
+            hasNext = safeLogical < serverTotal,
+            serverPage = targetSp,
+            newestFirst = true
+        )
     }
 
     suspend fun searchThreads(query: String, field: String = "subject", page: Int = 1): SearchPage =

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.chunman.nativeapp.data.HomeFeedTab
 import com.chunman.nativeapp.ui.components.FeedPostCard
 import com.chunman.nativeapp.ui.components.LoadingView
+import com.chunman.nativeapp.ui.components.PaginationBar
 import com.chunman.nativeapp.ui.components.StateErrorView
 import com.chunman.nativeapp.ui.state.HomeBucketCache
 import com.chunman.nativeapp.ui.state.MainTabViewModel
@@ -87,25 +88,6 @@ fun HomeScreen(
     // Only fetches if this tab/filter bucket is NOT yet cached! Zero reload on tab switch.
     LaunchedEffect(bucketKey) {
         vm.ensureHomeLoaded(selectedTabIndex, selectedTimeRange)
-    }
-
-    val shouldLoadMore by remember(bucketKey, bucket.page, bucket.totalPages, vm.homeLoading, vm.homeLoadingMore) {
-        derivedStateOf {
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            selectedTab != HomeFeedTab.RECOMMEND &&
-                total > 0 &&
-                lastVisible >= total - 5 &&
-                !vm.homeLoading &&
-                !vm.homeLoadingMore &&
-                bucket.page < bucket.totalPages
-        }
-    }
-
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) {
-            vm.loadHome(page = bucket.page + 1, append = true)
-        }
     }
 
     Column(
@@ -349,61 +331,58 @@ fun HomeScreen(
                                 span = StaggeredGridItemSpan.FullLine,
                                 contentType = "footer"
                             ) {
-                                Box(
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 16.dp),
-                                    contentAlignment = Alignment.Center
+                                        .padding(vertical = 8.dp)
                                 ) {
-                                    when {
-                                        selectedTab == HomeFeedTab.RECOMMEND -> {
-                                            Button(
-                                                shape = RoundedCornerShape(999.dp),
-                                                onClick = {
-                                                    vm.loadHome(
-                                                        page = 1,
-                                                        append = false,
-                                                        isRefresh = true,
-                                                        sendFeedback = true
-                                                    )
-                                                }
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.AutoAwesome,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("换一批推荐")
-                                            }
+                                    if (bucket.posts.isNotEmpty() || bucket.page > 1) {
+                                        val effectiveTotal = if (selectedTab == HomeFeedTab.RECOMMEND) {
+                                            maxOf(bucket.totalPages, bucket.page + 1)
+                                        } else {
+                                            bucket.totalPages.coerceAtLeast(1)
                                         }
-
-                                        vm.homeLoadingMore -> CircularProgressIndicator(
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(24.dp)
+                                        PaginationBar(
+                                            page = bucket.page,
+                                            totalPages = effectiveTotal,
+                                            hasNext = bucket.page < effectiveTotal,
+                                            loading = vm.homeLoading || vm.homeLoadingMore,
+                                            isExpanded = windowInfo.isExpanded,
+                                            knownTotal = bucket.totalPages > 1 || selectedTab != HomeFeedTab.RECOMMEND,
+                                            onPrev = {
+                                                val target = (bucket.page - 1).coerceAtLeast(1)
+                                                vm.loadHome(page = target, append = false)
+                                            },
+                                            onNext = {
+                                                vm.loadHome(page = bucket.page + 1, append = false)
+                                            },
+                                            onJumpPage = { target ->
+                                                vm.loadHome(page = target, append = false)
+                                            }
                                         )
-
-                                        bucket.page < bucket.totalPages -> {
-                                            OutlinedButton(
-                                                shape = RoundedCornerShape(999.dp),
-                                                onClick = { vm.loadHome(page = bucket.page + 1, append = true) }
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.Refresh,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
+                                    }
+                                    if (selectedTab == HomeFeedTab.RECOMMEND && bucket.posts.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        OutlinedButton(
+                                            shape = RoundedCornerShape(999.dp),
+                                            enabled = !vm.homeLoading && !vm.homeLoadingMore && !vm.homeRefreshing,
+                                            onClick = {
+                                                vm.loadHome(
+                                                    page = 1,
+                                                    append = false,
+                                                    isRefresh = true,
+                                                    sendFeedback = true
                                                 )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("加载下一页 (${bucket.page}/${bucket.totalPages})")
                                             }
-                                        }
-
-                                        bucket.posts.isNotEmpty() -> {
-                                            Text(
-                                                text = "已浏览全部内容",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.AutoAwesome,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
                                             )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("换一批推荐")
                                         }
                                     }
                                 }

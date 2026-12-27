@@ -248,6 +248,7 @@ object SxsySiteModule : SiteModule {
                 accountId = identity.accountId,
                 accountLabel = identity.displayTitle(),
                 items = mapped,
+                totalPages = res.totalPages,
                 hasNext = res.hasNext,
                 noticeMessage = res.noticeMessage
             )
@@ -743,6 +744,7 @@ private fun SxsyNavRoot(
                             onOpenCollection = ::navigateToCollection,
                             onOpenUser = ::navigateToUser,
                             onOpenTag = ::navigateToTag,
+                            onOpenTagQuery = ::navigateToTagQuery,
                             onOpenSignIn = { navController.navigate("signin") },
                             onOpenMessages = { navController.navigate("messages") },
                             onOpenFriends = { navController.navigate("friends") },

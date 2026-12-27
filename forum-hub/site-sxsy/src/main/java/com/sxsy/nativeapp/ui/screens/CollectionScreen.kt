@@ -85,6 +85,7 @@ import com.sxsy.nativeapp.data.ThreadSummary
 import com.sxsy.nativeapp.data.ThreadTag
 import com.sxsy.nativeapp.ui.components.JumpToPageDialog
 import com.sxsy.nativeapp.ui.components.LoadingView
+import com.sxsy.nativeapp.ui.components.PaginationBar
 import com.sxsy.nativeapp.ui.components.StatItem
 import com.sxsy.nativeapp.ui.components.StateErrorView
 import com.sxsy.nativeapp.ui.components.ThreadSummaryCard
@@ -137,20 +138,6 @@ fun CollectionScreen(
             bucket.items.filter { it.myCategory == vm.myCollectionFilter }
         } else {
             bucket.items
-        }
-    }
-
-    val shouldLoadMore by remember(bucketKey, bucket.page, bucket.hasNext, vm.collectionLoading, vm.collectionLoadingMore) {
-        derivedStateOf {
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 5 && bucket.hasNext && !vm.collectionLoading && !vm.collectionLoadingMore
-        }
-    }
-
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) {
-            vm.loadCollections(tabIndex = tabIndex, order = plazaOrder, page = bucket.page + 1, append = true)
         }
     }
 
@@ -365,31 +352,37 @@ fun CollectionScreen(
                             }
 
                             item(key = "col_footer", span = StaggeredGridItemSpan.FullLine) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    when {
-                                        vm.collectionLoadingMore -> CircularProgressIndicator(
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(24.dp)
+                                PaginationBar(
+                                    page = bucket.page,
+                                    totalPages = bucket.totalPages,
+                                    hasNext = bucket.hasNext,
+                                    loading = vm.collectionLoadingMore,
+                                    isExpanded = windowInfo.isExpanded,
+                                    onPrev = {
+                                        vm.loadCollections(
+                                            tabIndex = tabIndex,
+                                            order = plazaOrder,
+                                            page = (bucket.page - 1).coerceAtLeast(1),
+                                            append = false
                                         )
-
-                                        bucket.hasNext -> OutlinedButton(
-                                            onClick = { vm.loadCollections(tabIndex, plazaOrder, bucket.page + 1, append = true) }
-                                        ) {
-                                            Text("加载第 ${bucket.page + 1} 页 (共 ${bucket.totalPages} 页)")
-                                        }
-
-                                        displayedItems.isNotEmpty() -> Text(
-                                            text = "已到底部 · 第 ${bucket.page} / ${bucket.totalPages} 页",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    onNext = {
+                                        vm.loadCollections(
+                                            tabIndex = tabIndex,
+                                            order = plazaOrder,
+                                            page = bucket.page + 1,
+                                            append = false
+                                        )
+                                    },
+                                    onJumpPage = { target ->
+                                        vm.loadCollections(
+                                            tabIndex = tabIndex,
+                                            order = plazaOrder,
+                                            page = target,
+                                            append = false
                                         )
                                     }
-                                }
+                                )
                             }
                         }
                     }
@@ -562,9 +555,10 @@ fun CollectionDetailScreen(
 
     fun load(targetPage: Int, append: Boolean, isRefresh: Boolean = false) {
         scope.launch {
+            val isPageSwitch = !isRefresh && !append && threads.isNotEmpty()
             when {
                 isRefresh -> refreshing = true
-                append -> loadingMore = true
+                append || isPageSwitch -> loadingMore = true
                 else -> loading = true
             }
             error = null
@@ -580,6 +574,9 @@ fun CollectionDetailScreen(
                         threads + res.threads.filter { seen.add(it.tid) }
                     } else {
                         res.threads
+                    }
+                    if (!append) {
+                        gridState.scrollToItem(0)
                     }
                     // Record browsing history for 淘专辑 so it shows up in 我的 -> 足迹
                     historyStore.recordCollectionView(res, res.page)
@@ -658,18 +655,6 @@ fun CollectionDetailScreen(
     LaunchedEffect(subTab) {
         if (subTab == 1 && !commentsLoaded) loadComments()
         if (subTab == 2 && !followersLoaded) loadFollowers()
-    }
-
-    val shouldLoadMore by remember(subTab, page, hasNext, loading, loadingMore) {
-        derivedStateOf {
-            if (subTab != 0) return@derivedStateOf false
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 5 && hasNext && !loading && !loadingMore
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) load(page + 1, append = true)
     }
 
     if (showJumpDialog && totalPages > 1) {
@@ -894,22 +879,16 @@ fun CollectionDetailScreen(
                                     )
                                 }
                                 item(key = "ct_footer", span = StaggeredGridItemSpan.FullLine) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        when {
-                                            loadingMore -> CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                                            hasNext -> OutlinedButton(onClick = { load(page + 1, append = true) }) {
-                                                Text("加载第 ${page + 1} 页 (共 $totalPages 页)")
-                                            }
-                                            else -> Text(
-                                                text = "共 $totalPages 页 · 已到底部",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
+                                    PaginationBar(
+                                        page = page,
+                                        totalPages = totalPages,
+                                        hasNext = hasNext,
+                                        loading = loadingMore,
+                                        isExpanded = windowInfo.isExpanded,
+                                        onPrev = { load((page - 1).coerceAtLeast(1), append = false) },
+                                        onNext = { load(page + 1, append = false) },
+                                        onJumpPage = { target -> load(target, append = false) }
+                                    )
                                 }
                             }
                         }

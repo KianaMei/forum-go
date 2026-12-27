@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chunman.nativeapp.ChunmanApp
 import com.chunman.nativeapp.ui.components.LoadingView
+import com.chunman.nativeapp.ui.components.PaginationBar
 import com.chunman.nativeapp.ui.components.StateErrorView
 import com.chunman.nativeapp.ui.state.MainTabViewModel
 import com.chunman.nativeapp.ui.theme.rememberAdaptiveWindowInfo
@@ -100,6 +101,7 @@ fun SearchScreen(
     var results by searchState.resultsState
     var page by searchState.pageState
     var hasNext by searchState.hasNextState
+    var totalPages by remember(searchState) { mutableIntStateOf(1) }
     var searched by searchState.searchedState
     val gridState = searchState.gridState
     var loading by remember { mutableStateOf(false) }
@@ -111,18 +113,22 @@ fun SearchScreen(
         if (q.isEmpty()) return
         keyboard?.hide()
         scope.launch {
-            if (append) loadingMore = true else loading = true
+            if (append || (results.isNotEmpty() && targetPage != page)) loadingMore = true else loading = true
             error = null
             searched = true
             runCatching { repo.searchThreads(q, selectedField, targetPage) }
                 .onSuccess { res ->
                     page = res.page
                     hasNext = res.hasNext
+                    totalPages = res.totalPages
                     results = if (append) {
                         val existing = results.map { it.tid }.toHashSet()
                         results + res.items.filter { existing.add(it.tid) }
                     } else {
                         res.items
+                    }
+                    if (!append) {
+                        gridState.scrollToItem(0)
                     }
                 }
                 .onFailure {
@@ -340,22 +346,18 @@ fun SearchScreen(
                                 }
                             }
 
-                            if (hasNext) {
+                            if (results.isNotEmpty() || page > 1) {
                                 item(key = "search_more", span = StaggeredGridItemSpan.FullLine) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (loadingMore) {
-                                            CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                                        } else {
-                                            OutlinedButton(onClick = { executeSearch(page + 1, true) }) {
-                                                Text("加载第 ${page + 1} 页")
-                                            }
-                                        }
-                                    }
+                                    PaginationBar(
+                                        page = page,
+                                        totalPages = totalPages,
+                                        hasNext = hasNext,
+                                        loading = loading || loadingMore,
+                                        isExpanded = windowInfo.isExpanded,
+                                        onPrev = { executeSearch((page - 1).coerceAtLeast(1), false) },
+                                        onNext = { executeSearch(page + 1, false) },
+                                        onJumpPage = { target -> executeSearch(target, false) }
+                                    )
                                 }
                             }
                         }

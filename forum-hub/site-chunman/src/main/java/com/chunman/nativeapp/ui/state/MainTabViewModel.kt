@@ -14,6 +14,7 @@ import com.chunman.nativeapp.ChunmanContainer
 import com.chunman.nativeapp.core.ChunmanTabSnapshot
 import com.chunman.nativeapp.core.ScrollPositionSnapshot
 import com.chunman.nativeapp.data.CircleCategory
+import com.chunman.nativeapp.data.ContentBlock
 import com.chunman.nativeapp.data.FavoriteItem
 import com.chunman.nativeapp.data.FeedPost
 import com.chunman.nativeapp.data.FollowItem
@@ -117,6 +118,11 @@ class UserSpaceCacheState(initialProfile: UserProfile? = null) {
 /** In-memory navigation cache for TagDetailScreen. */
 class TagDetailCacheState {
     val dataState = mutableStateOf<TagThreadsPage?>(null)
+    val newestFirstState = mutableStateOf(true)
+    val serverTotalPagesState = mutableIntStateOf(0)
+    val initializedFromSavedState = mutableStateOf(false)
+    val resumedBannerState = mutableStateOf<String?>(null)
+    val lastAnchorTidState = mutableStateOf("")
     val gridState = LazyStaggeredGridState()
 }
 
@@ -291,8 +297,9 @@ class MainTabViewModel(
         val existingBucket = homeBuckets[key]
 
         viewModelScope.launch {
+            val isPageSwitch = !isRefresh && !append && !existingBucket?.posts.isNullOrEmpty()
             if (isRefresh) homeRefreshing = true
-            else if (append) homeLoadingMore = true
+            else if (append || isPageSwitch) homeLoadingMore = true
             else homeLoading = true
             homeError = null
 
@@ -315,7 +322,7 @@ class MainTabViewModel(
                     apiMessage = result.message,
                     loaded = true
                 )
-                if (!append && isRefresh) {
+                if (!append) {
                     getHomeGridState(key).scrollToItem(0)
                 }
                 scheduleSnapshotSave()
@@ -497,6 +504,12 @@ class MainTabViewModel(
     )
 
     fun cacheThreadMetaFromDetail(detail: ThreadDetailPage) {
+        val mainImages = detail.mainPost?.blocks
+            ?.filterIsInstance<ContentBlock.Image>()
+            ?.map { it.url }
+            ?.distinct()
+            ?.take(24)
+            .orEmpty()
         val meta = ThreadMeta(
             tid = detail.tid,
             fid = detail.fid,
@@ -506,7 +519,10 @@ class MainTabViewModel(
             viewsText = detail.viewsText,
             repliesCount = detail.totalComments,
             likesCount = detail.likesCount,
-            wordCount = detail.wordCount
+            wordCount = detail.wordCount,
+            authorUid = detail.mainPost?.authorUid.orEmpty(),
+            thumbnails = mainImages,
+            hasImagesChecked = true
         )
         threadMetaCache[detail.tid] = meta
         historyStore.saveMeta(meta)
@@ -609,9 +625,10 @@ class MainTabViewModel(
     fun loadFollow(page: Int = 1, append: Boolean = false, isRefresh: Boolean = false) {
         if (!cookieStore.isLoggedIn.value) return
         viewModelScope.launch {
+            val isPageSwitch = !isRefresh && !append && followPage != null
             when {
                 isRefresh -> followRefreshing = true
-                append -> followLoadingMore = true
+                append || isPageSwitch -> followLoadingMore = true
                 else -> followLoading = true
             }
             followError = null
@@ -693,6 +710,9 @@ class MainTabViewModel(
                 followPage = res.copy(authors = mergedAuthors, items = mergedItems)
                 followLoaded = true
                 mergedAuthors.forEach { followedAuthorUids[it.uid] = true }
+                if (!append) {
+                    followGridState.scrollToItem(0)
+                }
                 scheduleSnapshotSave()
             }.onFailure {
                 if (!append && followPage == null) followError = it
@@ -703,29 +723,89 @@ class MainTabViewModel(
         }
     }
 
-    private fun collectMetaFromHomeBuckets(items: List<FollowItem>): Map<String, ThreadMeta> {
-        if (homeBuckets.isEmpty()) return emptyMap()
+    private fun collectMetaFromHomeBucketsByTids(tids: Collection<String>): Map<String, ThreadMeta> {
+        if (homeBuckets.isEmpty() || tids.isEmpty()) return emptyMap()
         val byTid = HashMap<String, FeedPost>()
         homeBuckets.values.forEach { bucket ->
             bucket.posts.forEach { post -> byTid.putIfAbsent(post.tid, post) }
         }
         val out = LinkedHashMap<String, ThreadMeta>()
-        for (item in items) {
-            if (threadMetaCache.containsKey(item.tid)) continue
-            val post = byTid[item.tid] ?: continue
-            if (post.boardName.isNotBlank() || post.tags.isNotEmpty()) {
-                out[item.tid] = ThreadMeta(
-                    tid = item.tid,
+        for (tid in tids) {
+            if (threadMetaCache.containsKey(tid)) continue
+            val post = byTid[tid] ?: continue
+            if (post.boardName.isNotBlank() || post.tags.isNotEmpty() || post.images.isNotEmpty()) {
+                out[tid] = ThreadMeta(
+                    tid = tid,
                     fid = post.fid,
                     boardName = post.boardName,
                     tags = post.tags.map { ThreadTag(it, "") },
                     viewsText = if (post.views > 0) "${post.views} 浏览" else "",
                     repliesCount = post.comments,
-                    likesCount = post.likes
+                    likesCount = post.likes,
+                    authorUid = post.authorId,
+                    thumbnails = post.images,
+                    hasImagesChecked = post.images.isNotEmpty()
                 )
             }
         }
         return out
+    }
+
+    private fun collectMetaFromHomeBuckets(items: List<FollowItem>): Map<String, ThreadMeta> {
+        return collectMetaFromHomeBucketsByTids(items.map { it.tid })
+    }
+
+    fun applyCachedMetaToTagThreads(threads: List<ThreadSummary>): List<ThreadSummary> {
+        val homeSeeded = collectMetaFromHomeBucketsByTids(threads.map { it.tid })
+        if (homeSeeded.isNotEmpty()) {
+            threadMetaCache.putAll(homeSeeded)
+        }
+        return threads.map { item -> mergeThreadSummaryWithMeta(item, threadMetaCache[item.tid]) }
+    }
+
+    suspend fun enrichTagThreadsBatch(threads: List<ThreadSummary>): List<ThreadSummary> {
+        if (threads.isEmpty()) return threads
+        val tids = threads.map { it.tid }.distinct()
+        val homeSeeded = collectMetaFromHomeBucketsByTids(tids)
+        val missingTids = tids.filter { tid ->
+            val cached = threadMetaCache[tid] ?: homeSeeded[tid]
+            cached == null ||
+                !cached.hasImagesChecked ||
+                (cached.boardName.isBlank() && cached.tags.isEmpty())
+        }
+        val fetchedBatch = if (missingTids.isNotEmpty()) {
+            fetchThreadMetaBatch(missingTids)
+        } else {
+            emptyMap()
+        }
+        val combined = LinkedHashMap<String, ThreadMeta>(homeSeeded.size + fetchedBatch.size)
+        combined.putAll(homeSeeded)
+        combined.putAll(fetchedBatch)
+        if (combined.isNotEmpty()) {
+            threadMetaCache.putAll(combined)
+            historyStore.saveMetaBatch(combined)
+        }
+        return threads.map { item -> mergeThreadSummaryWithMeta(item, threadMetaCache[item.tid]) }
+    }
+
+    private fun mergeThreadSummaryWithMeta(item: ThreadSummary, meta: ThreadMeta?): ThreadSummary {
+        if (meta == null) return item
+        val safeMetaTags = meta.tags.orEmpty()
+        val safeItemTags = item.tags.orEmpty()
+        val safeMetaThumbs = meta.thumbnails.orEmpty()
+        val safeItemThumbs = item.thumbnails.orEmpty()
+        return item.copy(
+            fid = meta.fid.orEmpty().ifBlank { item.fid.orEmpty() },
+            boardName = meta.boardName.orEmpty().ifBlank { item.boardName.orEmpty() },
+            categoryName = meta.categoryName.orEmpty().ifBlank { item.categoryName.orEmpty() },
+            tags = if (safeMetaTags.isNotEmpty()) safeMetaTags else safeItemTags,
+            viewsText = meta.viewsText.orEmpty().removeSuffix("浏览").trim().ifBlank { item.viewsText },
+            repliesCount = if (meta.repliesCount > 0) meta.repliesCount.toString() else item.repliesCount,
+            likesCount = if (meta.hasImagesChecked || meta.likesCount > 0) meta.likesCount.toString() else item.likesCount,
+            wordCount = if (meta.wordCount > 0) meta.wordCount else item.wordCount,
+            authorUid = meta.authorUid.orEmpty().ifBlank { item.authorUid },
+            thumbnails = if (safeMetaThumbs.isNotEmpty()) safeMetaThumbs else safeItemThumbs
+        )
     }
 
     private suspend fun fetchThreadMetaBatch(tids: List<String>): Map<String, ThreadMeta> =
@@ -734,15 +814,34 @@ class MainTabViewModel(
                 tids.map { tid ->
                     async {
                         enrichSemaphore.withPermit {
-                            withTimeoutOrNull(4500L) {
+                            withTimeoutOrNull(5500L) {
                                 runCatching { repo.fetchThreadMeta(tid) }.getOrNull()
+                            }
+                        }?.also { meta ->
+                            if (meta.hasImagesChecked ||
+                                meta.boardName.isNotBlank() ||
+                                meta.tags.isNotEmpty() ||
+                                meta.viewsText.isNotBlank() ||
+                                meta.wordCount > 0 ||
+                                meta.thumbnails.isNotEmpty()
+                            ) {
+                                withContext(Dispatchers.Main) {
+                                    threadMetaCache[meta.tid] = meta
+                                }
                             }
                         }
                     }
                 }.awaitAll()
             }
                 .filterNotNull()
-                .filter { it.boardName.isNotBlank() || it.tags.isNotEmpty() || it.viewsText.isNotBlank() || it.wordCount > 0 }
+                .filter {
+                    it.hasImagesChecked ||
+                        it.boardName.isNotBlank() ||
+                        it.tags.isNotEmpty() ||
+                        it.viewsText.isNotBlank() ||
+                        it.wordCount > 0 ||
+                        it.thumbnails.isNotEmpty()
+                }
                 .associateBy { it.tid }
         }
 
@@ -784,6 +883,14 @@ class MainTabViewModel(
             if (_myFavoriteType != value) {
                 _myFavoriteType = value
                 scheduleSnapshotSave()
+            }
+        }
+    private var _profileHistoryFilter by mutableStateOf("all")
+    var profileHistoryFilter: String
+        get() = _profileHistoryFilter
+        set(value) {
+            if (_profileHistoryFilter != value) {
+                _profileHistoryFilter = value
             }
         }
     val myThreadBuckets = mutableStateMapOf<String, MyThreadsCache>()
@@ -1073,7 +1180,7 @@ class MainTabViewModel(
         val needList = when (typeKey) {
             "thread" -> myThreadBuckets[myThreadFilter]?.loaded != true
             "reply" -> myReplyBuckets[myReplyFilter]?.loaded != true
-            "favorite" -> myFavoriteBuckets[myFavoriteType]?.loaded != true
+            "favorite" -> myFavoriteType != "tag" && myFavoriteBuckets[myFavoriteType]?.loaded != true
             "view" -> false
             else -> personalBuckets[typeKey]?.loaded != true
         }
@@ -1090,9 +1197,17 @@ class MainTabViewModel(
     ) {
         if (!cookieStore.isLoggedIn.value) return
         viewModelScope.launch {
+            val hasExistingItems = when (typeKey) {
+                "thread" -> !myThreadBuckets[myThreadFilter]?.items.isNullOrEmpty()
+                "reply" -> !myReplyBuckets[myReplyFilter]?.items.isNullOrEmpty()
+                "favorite" -> !myFavoriteBuckets[myFavoriteType]?.items.isNullOrEmpty()
+                "view" -> false
+                else -> !personalBuckets[typeKey]?.items.isNullOrEmpty()
+            }
+            val isPageSwitch = !isRefresh && !append && hasExistingItems && !forceProfile
             when {
                 isRefresh -> profileRefreshing = true
-                append -> profileLoadingMore = true
+                append || isPageSwitch -> profileLoadingMore = true
                 else -> profileListLoading = true
             }
             if (!append) profileError = null
@@ -1131,6 +1246,7 @@ class MainTabViewModel(
                                 hasNext = res.hasNext,
                                 loaded = true
                             )
+                            if (isPageSwitch) profileGridState.scrollToItem(0)
                         }
                         .onFailure {
                             if (!append && prev?.items.isNullOrEmpty()) profileError = it
@@ -1155,6 +1271,7 @@ class MainTabViewModel(
                                 hasNext = res.hasNext,
                                 loaded = true
                             )
+                            if (isPageSwitch) profileGridState.scrollToItem(0)
                         }
                         .onFailure {
                             if (!append && prev?.items.isNullOrEmpty()) profileError = it
@@ -1163,27 +1280,30 @@ class MainTabViewModel(
 
                 "favorite" -> {
                     val favType = myFavoriteType
-                    val prev = myFavoriteBuckets[favType]
-                    runCatching { repo.fetchFavorites(type = favType, page = page) }
-                        .onSuccess { res ->
-                            val merged = if (append && prev != null) {
-                                val seen = prev.items.map { it.favId.ifBlank { "${it.isBoard}_${it.targetId}" } }.toHashSet()
-                                prev.items + res.items.filter { seen.add(it.favId.ifBlank { "${it.isBoard}_${it.targetId}" }) }
-                            } else {
-                                res.items
+                    if (favType != "tag") {
+                        val prev = myFavoriteBuckets[favType]
+                        runCatching { repo.fetchFavorites(type = favType, page = page) }
+                            .onSuccess { res ->
+                                val merged = if (append && prev != null) {
+                                    val seen = prev.items.map { it.favId.ifBlank { "${it.isBoard}_${it.targetId}" } }.toHashSet()
+                                    prev.items + res.items.filter { seen.add(it.favId.ifBlank { "${it.isBoard}_${it.targetId}" }) }
+                                } else {
+                                    res.items
+                                }
+                                myFavoriteBuckets[favType] = MyFavoritesCache(
+                                    items = merged,
+                                    page = res.page,
+                                    totalPages = res.totalPages,
+                                    hasNext = res.hasNext,
+                                    formHash = res.formHash.ifBlank { prev?.formHash.orEmpty() },
+                                    loaded = true
+                                )
+                                if (isPageSwitch) profileGridState.scrollToItem(0)
                             }
-                            myFavoriteBuckets[favType] = MyFavoritesCache(
-                                items = merged,
-                                page = res.page,
-                                totalPages = res.totalPages,
-                                hasNext = res.hasNext,
-                                formHash = res.formHash.ifBlank { prev?.formHash.orEmpty() },
-                                loaded = true
-                            )
-                        }
-                        .onFailure {
-                            if (!append && prev?.items.isNullOrEmpty()) profileError = it
-                        }
+                            .onFailure {
+                                if (!append && prev?.items.isNullOrEmpty()) profileError = it
+                            }
+                    }
                 }
 
                 "view" -> Unit
@@ -1204,6 +1324,7 @@ class MainTabViewModel(
                                 totalPages = res.totalPages,
                                 loaded = true
                             )
+                            if (isPageSwitch) profileGridState.scrollToItem(0)
                         }
                         .onFailure {
                             if (!append && prev?.items.isNullOrEmpty()) profileError = it

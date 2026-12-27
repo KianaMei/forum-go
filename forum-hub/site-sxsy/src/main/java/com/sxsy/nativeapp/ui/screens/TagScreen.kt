@@ -1,5 +1,6 @@
 package com.sxsy.nativeapp.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,27 +18,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,7 +56,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,20 +67,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sxsy.nativeapp.SxsyApp
+import com.sxsy.nativeapp.core.HistoryStore
+import com.sxsy.nativeapp.core.LocalTagRecord
 import com.sxsy.nativeapp.data.TagDetailPage
 import com.sxsy.nativeapp.data.TagSummary
 import com.sxsy.nativeapp.data.ThreadTag
 import com.sxsy.nativeapp.ui.components.JumpToPageDialog
 import com.sxsy.nativeapp.ui.components.LoadingView
+import com.sxsy.nativeapp.ui.components.PaginationBar
 import com.sxsy.nativeapp.ui.components.StateErrorView
 import com.sxsy.nativeapp.ui.components.ThreadSummaryCard
 import com.sxsy.nativeapp.ui.state.MainTabViewModel
@@ -87,9 +102,13 @@ fun TagHubScreen(
     onOpenCloudflare: (url: String) -> Unit
 ) {
     val repo = SxsyApp.instance.repository
+    val historyStore = SxsyApp.instance.historyStore
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val hubState = vm.tagHubCache
+    val favoriteTags by historyStore.favoriteTags.collectAsState()
+    val tagHistory by historyStore.tagHistory.collectAsState()
 
     var tags by hubState.tagsState
     var loaded by hubState.loadedState
@@ -215,6 +234,79 @@ fun TagHubScreen(
                                 }
                             }
 
+                            if (favoriteTags.isNotEmpty()) {
+                                item(key = "local_fav_tags_header") {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "本地收藏标签 (${favoriteTags.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                items(favoriteTags, key = { "hub_fav_${it.tagKey}" }) { rec ->
+                                    SxsyLocalTagBookmarkCard(
+                                        record = rec,
+                                        visitTimeText = historyStore.formatTagVisitTime(rec.lastVisitedAtMs),
+                                        showFavoriteToggle = false,
+                                        onClick = { onOpenTag(rec.tagId, rec.tagName, rec.secondTagName) },
+                                        onRemove = {
+                                            historyStore.removeTagFavorite(rec.tagKey)
+                                            Toast.makeText(context, "已取消收藏标签 #${rec.tagName}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (tagHistory.isNotEmpty()) {
+                                item(key = "local_hist_tags_header") {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.LocalOffer, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "最近浏览标签 (${tagHistory.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                items(tagHistory.take(8), key = { "hub_hist_${it.tagKey}" }) { rec ->
+                                    SxsyLocalTagBookmarkCard(
+                                        record = rec,
+                                        visitTimeText = historyStore.formatTagVisitTime(rec.lastVisitedAtMs),
+                                        showFavoriteToggle = true,
+                                        onClick = { onOpenTag(rec.tagId, rec.tagName, rec.secondTagName) },
+                                        onToggleFavorite = {
+                                            val nowFav = historyStore.toggleTagFavorite(
+                                                tagId = rec.tagId,
+                                                tagName = rec.tagName,
+                                                secondTagName = rec.secondTagName,
+                                                currentPage = rec.lastPage,
+                                                serverPage = rec.lastServerPage,
+                                                totalPages = rec.totalPages,
+                                                newestFirst = rec.newestFirst,
+                                                scrollIndex = rec.scrollIndex,
+                                                scrollOffset = rec.scrollOffset,
+                                                anchorTid = rec.lastAnchorTid,
+                                                anchorTitle = rec.lastAnchorTitle,
+                                                itemPosition = rec.lastItemPosition,
+                                                pageItemCount = rec.pageItemCount
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                if (nowFav) "已收藏标签 #${rec.tagName}" else "已取消收藏标签 #${rec.tagName}",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        onRemove = { historyStore.removeTagHistory(rec.tagKey) }
+                                    )
+                                }
+                            }
+
                             item(key = "hot_tags_cloud") {
                                 Card(
                                     shape = RoundedCornerShape(16.dp),
@@ -289,9 +381,12 @@ fun TagDetailScreen(
     onOpenCloudflare: (url: String) -> Unit
 ) {
     val repo = SxsyApp.instance.repository
+    val historyStore = SxsyApp.instance.historyStore
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val windowInfo = rememberAdaptiveWindowInfo()
+    val favoriteTags by historyStore.favoriteTags.collectAsState()
 
     val tagState = remember(tagId, initialTagName, initialSecondTag) {
         vm.getTagDetailState("$tagId|$initialTagName|$initialSecondTag", initialSecondTag)
@@ -300,6 +395,10 @@ fun TagDetailScreen(
 
     var secondTagInput by tagState.secondTagInputState
     var activeSecondTag by tagState.activeSecondTagState
+    var newestFirst by tagState.newestFirstState
+    var resumedBanner by tagState.resumedBannerState
+    var lastAnchorTid by tagState.lastAnchorTidState
+
     val detail = tagState.buckets[activeSecondTag]
     var loading by remember(tagId, initialTagName, activeSecondTag) { mutableStateOf(detail == null) }
     var refreshing by remember(tagId, initialTagName) { mutableStateOf(false) }
@@ -307,29 +406,142 @@ fun TagDetailScreen(
     var error by remember(tagId, initialTagName) { mutableStateOf<Throwable?>(null) }
     var showJumpDialog by remember { mutableStateOf(false) }
 
-    fun load(targetPage: Int, append: Boolean, isRefresh: Boolean = false, tag2: String = activeSecondTag) {
+    val resolvedPrimaryName = detail?.tagName?.ifBlank { initialTagName } ?: initialTagName
+    val currentTagKey = remember(tagId, resolvedPrimaryName, activeSecondTag) {
+        HistoryStore.normalizeTagKey(
+            tagId = if (activeSecondTag.isBlank()) tagId else "",
+            tagName = resolvedPrimaryName,
+            secondTagName = activeSecondTag
+        )
+    }
+    val isFavorited = remember(favoriteTags, currentTagKey, resolvedPrimaryName, activeSecondTag) {
+        favoriteTags.any {
+            it.tagKey == currentTagKey ||
+                (resolvedPrimaryName.isNotBlank() &&
+                    it.tagName.equals(resolvedPrimaryName, ignoreCase = true) &&
+                    it.secondTagName.equals(activeSecondTag.trim(), ignoreCase = true))
+        }
+    }
+
+    fun persistProgress(
+        pageObj: TagDetailPage,
+        tag2: String = activeSecondTag,
+        overrideIndex: Int? = null,
+        overrideOffset: Int? = null,
+        overrideTid: String? = null,
+        overrideTitle: String? = null
+    ) {
+        val threads = pageObj.threads
+        val rawIdx = overrideIndex ?: gridState.firstVisibleItemIndex
+        val safeIdx = if (threads.isNotEmpty()) rawIdx.coerceIn(0, threads.lastIndex) else 0
+        val safeOffset = overrideOffset ?: gridState.firstVisibleItemScrollOffset.coerceAtLeast(0)
+        val anchor = threads.getOrNull(safeIdx)
+        val tidToSave = overrideTid?.takeIf { it.isNotBlank() } ?: anchor?.tid.orEmpty()
+        val titleToSave = overrideTitle?.takeIf { it.isNotBlank() } ?: anchor?.title.orEmpty()
+        historyStore.recordTagProgress(
+            tagId = if (tag2.isBlank()) pageObj.tagId.ifBlank { tagId } else "",
+            tagName = pageObj.tagName.ifBlank { initialTagName },
+            secondTagName = tag2,
+            page = pageObj.page,
+            serverPage = pageObj.serverPage,
+            totalPages = pageObj.totalPages,
+            newestFirst = pageObj.newestFirst,
+            scrollIndex = safeIdx,
+            scrollOffset = safeOffset,
+            anchorTid = tidToSave,
+            anchorTitle = titleToSave,
+            itemPosition = if (threads.isNotEmpty()) safeIdx + 1 else 0,
+            pageItemCount = threads.size
+        )
+    }
+
+    fun load(
+        targetPage: Int,
+        append: Boolean,
+        isRefresh: Boolean = false,
+        tag2: String = activeSecondTag,
+        orderNewestFirst: Boolean = newestFirst,
+        explicitServerPage: Int = 0,
+        restoreScrollIndex: Int = -1,
+        restoreScrollOffset: Int = 0,
+        restoreAnchorTid: String = "",
+        restoreBannerNote: String? = null
+    ) {
         scope.launch {
             val prev = tagState.buckets[tag2]
+            val isPageSwitch = !isRefresh && !append && prev != null && prev.threads.isNotEmpty()
             when {
                 isRefresh -> refreshing = true
-                append -> loadingMore = true
+                append || isPageSwitch -> loadingMore = true
                 else -> loading = true
             }
             error = null
             val effectiveTag1 = if (tag2.isNotBlank()) (prev?.tagName?.ifBlank { initialTagName } ?: initialTagName) else initialTagName
             val effectiveId = if (tag2.isNotBlank()) "" else tagId
-            runCatching { repo.fetchTagThreads(effectiveId, effectiveTag1, tag2, targetPage) }
+            val knownTotal = if (isRefresh || targetPage <= 1 || explicitServerPage > 0) 0 else (tagState.serverTotalPagesMap[tag2] ?: 0)
+            val knownAsc = if (isRefresh) null else tagState.serverAscendingMap[tag2]
+            runCatching {
+                repo.fetchTagThreads(
+                    tagId = effectiveId,
+                    tagName1 = effectiveTag1,
+                    tagName2 = tag2,
+                    page = targetPage,
+                    newestFirst = orderNewestFirst,
+                    knownServerTotalPages = knownTotal,
+                    knownServerIsAscending = knownAsc,
+                    explicitServerPage = explicitServerPage
+                )
+            }
                 .onSuccess { res ->
-                    tagState.buckets[tag2] = if (append && prev != null) {
+                    tagState.serverTotalPagesMap[tag2] = res.totalPages
+                    tagState.serverAscendingMap[tag2] = res.serverIsAscending
+                    val updatedPage = if (append && prev != null) {
                         val seen = prev.threads.map { it.tid }.toHashSet()
                         prev.copy(
                             threads = prev.threads + res.threads.filter { seen.add(it.tid) },
                             page = res.page,
                             totalPages = res.totalPages,
-                            hasNext = res.hasNext
+                            hasNext = res.hasNext,
+                            serverPage = res.serverPage,
+                            newestFirst = res.newestFirst,
+                            serverIsAscending = res.serverIsAscending
                         )
                     } else {
                         res
+                    }
+                    tagState.buckets[tag2] = updatedPage
+                    if (!append) {
+                        val anchorMatchIdx = if (restoreAnchorTid.isNotBlank()) {
+                            updatedPage.threads.indexOfFirst { it.tid == restoreAnchorTid }
+                        } else -1
+                        val targetScrollIdx = when {
+                            anchorMatchIdx >= 0 -> anchorMatchIdx
+                            restoreScrollIndex >= 0 && updatedPage.threads.isNotEmpty() -> restoreScrollIndex.coerceIn(0, updatedPage.threads.lastIndex)
+                            else -> 0
+                        }
+                        val targetScrollOffset = if (anchorMatchIdx >= 0) 0 else restoreScrollOffset.coerceAtLeast(0)
+                        gridState.scrollToItem(targetScrollIdx, targetScrollOffset)
+                        if (restoreBannerNote != null) {
+                            resumedBanner = buildString {
+                                append("已续看：第 ${updatedPage.page} / ${updatedPage.totalPages} 页")
+                                if (targetScrollIdx > 0 || anchorMatchIdx >= 0) {
+                                    append(" · 第 ${targetScrollIdx + 1} 条")
+                                }
+                                if (restoreBannerNote.isNotBlank()) {
+                                    append("（$restoreBannerNote）")
+                                }
+                            }
+                        } else {
+                            resumedBanner = null
+                        }
+                        persistProgress(
+                            pageObj = updatedPage,
+                            tag2 = tag2,
+                            overrideIndex = targetScrollIdx,
+                            overrideOffset = targetScrollOffset,
+                            overrideTid = updatedPage.threads.getOrNull(targetScrollIdx)?.tid.orEmpty(),
+                            overrideTitle = updatedPage.threads.getOrNull(targetScrollIdx)?.title.orEmpty()
+                        )
                     }
                 }
                 .onFailure {
@@ -342,25 +554,61 @@ fun TagDetailScreen(
     }
 
     LaunchedEffect(tagId, initialTagName, activeSecondTag) {
-        if (tagState.buckets[activeSecondTag] == null) {
-            load(1, append = false, tag2 = activeSecondTag)
+        val initKey = "$tagId|$initialTagName|$activeSecondTag"
+        if (tagState.buckets[activeSecondTag] == null || tagState.initializedKeys[initKey] != true) {
+            tagState.initializedKeys[initKey] = true
+            val saved = historyStore.getTagRecord(
+                tagId = if (activeSecondTag.isBlank()) tagId else "",
+                tagName = initialTagName,
+                secondTagName = activeSecondTag
+            )
+            if (saved != null) {
+                newestFirst = saved.newestFirst
+                lastAnchorTid = saved.lastAnchorTid
+                val hasProgress = saved.lastPage > 1 || saved.scrollIndex > 0 || saved.lastAnchorTid.isNotBlank()
+                if (hasProgress) {
+                    load(
+                        targetPage = saved.lastPage,
+                        append = false,
+                        tag2 = activeSecondTag,
+                        orderNewestFirst = saved.newestFirst,
+                        explicitServerPage = saved.lastServerPage,
+                        restoreScrollIndex = saved.scrollIndex,
+                        restoreScrollOffset = saved.scrollOffset,
+                        restoreAnchorTid = saved.lastAnchorTid,
+                        restoreBannerNote = saved.lastAnchorTitle.take(18)
+                    )
+                } else {
+                    load(1, append = false, tag2 = activeSecondTag, orderNewestFirst = saved.newestFirst)
+                }
+            } else {
+                newestFirst = true
+                load(1, append = false, tag2 = activeSecondTag, orderNewestFirst = true)
+            }
         } else {
             loading = false
         }
     }
 
-    val data = detail
-    val page = data?.page ?: 1
-    val shouldLoadMore by remember(page, data?.hasNext, loading, loadingMore) {
-        derivedStateOf {
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 5 && data?.hasNext == true && !loading && !loadingMore
+    LaunchedEffect(gridState, detail, activeSecondTag) {
+        val cur = detail ?: return@LaunchedEffect
+        snapshotFlow { gridState.isScrollInProgress }
+            .collect { scrolling ->
+                if (!scrolling && !loading && !loadingMore && cur.threads.isNotEmpty()) {
+                    persistProgress(cur, tag2 = activeSecondTag)
+                }
+            }
+    }
+
+    DisposableEffect(tagId, initialTagName, activeSecondTag) {
+        onDispose {
+            tagState.buckets[activeSecondTag]?.takeIf { it.threads.isNotEmpty() }?.let { cur ->
+                persistProgress(cur, tag2 = activeSecondTag)
+            }
         }
     }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) load(page + 1, append = true)
-    }
+
+    val data = detail
 
     if (showJumpDialog && data != null) {
         JumpToPageDialog(
@@ -385,8 +633,13 @@ fun TagDetailScreen(
                 title = {
                     Column {
                         Text(headerLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        if (!data?.totalCountText.isNullOrBlank()) {
-                            Text(data?.totalCountText.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val sub = buildList {
+                            data?.let { add("第 ${it.page} / ${it.totalPages} 页") }
+                            add(if (newestFirst) "最新优先" else "最早优先")
+                            if (!data?.totalCountText.isNullOrBlank()) add(data!!.totalCountText)
+                        }.joinToString(" · ")
+                        if (sub.isNotBlank()) {
+                            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                     }
                 },
@@ -396,6 +649,39 @@ fun TagDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            val cur = data
+                            val idx = gridState.firstVisibleItemIndex.coerceAtLeast(0)
+                            val anchor = cur?.threads?.getOrNull(idx)
+                            val nowFav = historyStore.toggleTagFavorite(
+                                tagId = if (activeSecondTag.isBlank()) (cur?.tagId?.ifBlank { tagId } ?: tagId) else "",
+                                tagName = resolvedPrimaryName,
+                                secondTagName = activeSecondTag,
+                                currentPage = cur?.page ?: 1,
+                                serverPage = cur?.serverPage ?: 1,
+                                totalPages = cur?.totalPages ?: 1,
+                                newestFirst = newestFirst,
+                                scrollIndex = idx,
+                                scrollOffset = gridState.firstVisibleItemScrollOffset.coerceAtLeast(0),
+                                anchorTid = anchor?.tid.orEmpty(),
+                                anchorTitle = anchor?.title.orEmpty(),
+                                itemPosition = if (cur != null && cur.threads.isNotEmpty()) idx + 1 else 0,
+                                pageItemCount = cur?.threads?.size ?: 0
+                            )
+                            Toast.makeText(
+                                context,
+                                if (nowFav) "已本地收藏标签 $headerLabel" else "已取消收藏标签 $headerLabel",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorited) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = if (isFavorited) "取消收藏标签" else "收藏标签",
+                            tint = if (isFavorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (data != null && data.totalPages > 1) {
                         TextButton(onClick = { showJumpDialog = true }) {
                             Text("${data.page}/${data.totalPages}页")
@@ -451,6 +737,99 @@ fun TagDetailScreen(
                 }
             }
 
+            // Sort order & quick reset bar
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = windowInfo.horizontalPadding, vertical = 2.dp)
+            ) {
+                FilterChip(
+                    selected = newestFirst,
+                    onClick = {
+                        if (!newestFirst && !loadingMore) {
+                            newestFirst = true
+                            resumedBanner = null
+                            load(1, append = false, orderNewestFirst = true)
+                        }
+                    },
+                    label = { Text("最新优先") }
+                )
+                FilterChip(
+                    selected = !newestFirst,
+                    onClick = {
+                        if (newestFirst && !loadingMore) {
+                            newestFirst = false
+                            resumedBanner = null
+                            load(1, append = false, orderNewestFirst = false)
+                        }
+                    },
+                    label = { Text("最早优先") }
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (data != null && data.page > 1) {
+                    TextButton(
+                        enabled = !loading && !loadingMore,
+                        onClick = {
+                            resumedBanner = null
+                            load(1, append = false, orderNewestFirst = newestFirst)
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("回第1页", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
+            if (!resumedBanner.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = windowInfo.horizontalPadding, vertical = 3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    ) {
+                        Text(
+                            text = resumedBanner.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                resumedBanner = null
+                                load(1, append = false, orderNewestFirst = newestFirst)
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("从头看", style = MaterialTheme.typography.labelSmall)
+                        }
+                        IconButton(
+                            onClick = { resumedBanner = null },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "关闭提示",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (loadingMore) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
+            }
+
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     loading && data == null -> LoadingView("正在检索标签主题...")
@@ -476,30 +855,184 @@ fun TagDetailScreen(
                                     verticalItemSpacing = windowInfo.gridSpacing,
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    items(data.threads, key = { "tg_${it.tid}" }) { item ->
-                                        ThreadSummaryCard(
-                                            item = item,
-                                            onClick = { onOpenThread(item.tid) },
-                                            onBoardClick = onOpenBoard,
-                                            onAuthorClick = onOpenUser,
-                                            onTagClick = onOpenTag
-                                        )
-                                    }
-                                    item(key = "tg_footer", span = StaggeredGridItemSpan.FullLine) {
-                                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                            when {
-                                                loadingMore -> CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                                                data.hasNext -> OutlinedButton(onClick = { load(data.page + 1, append = true) }) {
-                                                    Text("加载第 ${data.page + 1} 页 (共 ${data.totalPages} 页)")
+                                    itemsIndexed(data.threads, key = { _, it -> "tg_${it.tid}" }) { idx, item ->
+                                        val isLastViewed = lastAnchorTid.isNotBlank() && item.tid == lastAnchorTid
+                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                            ThreadSummaryCard(
+                                                item = item,
+                                                onClick = {
+                                                    lastAnchorTid = item.tid
+                                                    persistProgress(
+                                                        pageObj = data,
+                                                        tag2 = activeSecondTag,
+                                                        overrideIndex = idx,
+                                                        overrideOffset = 0,
+                                                        overrideTid = item.tid,
+                                                        overrideTitle = item.title
+                                                    )
+                                                    onOpenThread(item.tid)
+                                                },
+                                                onBoardClick = onOpenBoard,
+                                                onAuthorClick = onOpenUser,
+                                                onTagClick = onOpenTag
+                                            )
+                                            if (isLastViewed) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "上次看到",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
                                                 }
-                                                else -> Text("第 ${data.page} / ${data.totalPages} 页 · 已到底部", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
+                                    }
+                                    item(key = "tg_footer", span = StaggeredGridItemSpan.FullLine) {
+                                        PaginationBar(
+                                            page = data.page,
+                                            totalPages = data.totalPages,
+                                            hasNext = data.hasNext,
+                                            loading = loadingMore,
+                                            isExpanded = windowInfo.isExpanded,
+                                            onPrev = { load((data.page - 1).coerceAtLeast(1), append = false) },
+                                            onNext = { load(data.page + 1, append = false) },
+                                            onJumpPage = { target -> load(target, append = false) }
+                                        )
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SxsyLocalTagBookmarkCard(
+    record: LocalTagRecord,
+    visitTimeText: String,
+    showFavoriteToggle: Boolean = false,
+    onClick: () -> Unit,
+    onToggleFavorite: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null
+) {
+    val label = buildString {
+        append("#${record.tagName}")
+        if (record.secondTagName.isNotBlank()) append(" + #${record.secondTagName}")
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(13.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            0.5.dp,
+            if (record.isFavorited) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.LocalOffer,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                    ) {
+                        Text(
+                            text = if (record.newestFirst) "最新优先" else "最早优先",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                val progressText = buildString {
+                    append("已读至 第 ${record.lastPage} / ${maxOf(record.totalPages, record.lastPage)} 页")
+                    if (record.lastItemPosition > 0) {
+                        append(" · 第 ${record.lastItemPosition} 条")
+                    }
+                    if (visitTimeText.isNotBlank()) {
+                        append(" · $visitTimeText")
+                    }
+                }
+                Text(
+                    text = progressText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (record.lastAnchorTitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "上次看到：${record.lastAnchorTitle}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (showFavoriteToggle && onToggleFavorite != null) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (record.isFavorited) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (record.isFavorited) "取消收藏" else "收藏标签",
+                        tint = if (record.isFavorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (onRemove != null) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (showFavoriteToggle) Icons.Outlined.Close else Icons.Outlined.DeleteOutline,
+                        contentDescription = if (showFavoriteToggle) "删除记录" else "取消收藏",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
         }

@@ -98,7 +98,10 @@ data class TagDetailPage(
     val threads: List<ThreadSummary>,
     val page: Int,
     val totalPages: Int,
-    val hasNext: Boolean
+    val hasNext: Boolean,
+    val serverPage: Int = page,
+    val newestFirst: Boolean = true,
+    val serverIsAscending: Boolean = false
 )
 
 @Immutable
