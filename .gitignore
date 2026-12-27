@@ -12,6 +12,27 @@ build/
 local.properties
 AGENTS.md
 
+# Local image-generation inputs, drafts and exports
+imagegen/
+generated_images/
+icon-assets/
+icon-references/
+生图素材/
+参考图/
+图标素材/
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/forum-hub/*.png
+/forum-hub/*.jpg
+/forum-hub/*.jpeg
+/forum-hub/*.webp
+
+# Forum Hub personal launcher artwork
+/forum-hub/app/src/main/res/mipmap*/ic_launcher*.png
+/forum-hub/app/src/main/res/mipmap*/ic_launcher*.webp
+
 # Signing keys & secrets
 *.jks
 *.keystore

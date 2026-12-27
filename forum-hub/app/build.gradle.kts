@@ -8,6 +8,16 @@ android {
     namespace = "com.forumhub.nativeapp"
     compileSdk = 35
 
+    // Use the built-in vector icon on checkouts without local launcher artwork.
+    val hasLocalIcons = listOf("ic_launcher", "ic_launcher_round").all { icon ->
+        fileTree("src/main/res") {
+            include("mipmap*/$icon.png", "mipmap*/$icon.webp")
+        }.files.isNotEmpty()
+    }
+    if (!hasLocalIcons) {
+        sourceSets.getByName("main").res.srcDir("src/defaultIcon/res")
+    }
+
     defaultConfig {
         applicationId = "com.forumhub.nativeapp"
         minSdk = 26
