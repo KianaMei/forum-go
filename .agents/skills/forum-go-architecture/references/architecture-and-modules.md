@@ -10,48 +10,50 @@ d:\D-code\sxsy等手机版\
 ├── .agents/skills/forum-go-architecture/
 │   ├── SKILL.md                        # On-demand architecture & runbook skill
 │   └── references/architecture-and-modules.md
-├── forum-hub/                          # Primary multi-module shell (com.forumhub.nativeapp, v2.0.0)
+├── forum-hub/                          # Primary multi-module shell (com.forumhub.nativeapp, v2.0.0 / vc 1, 72 kt / 49,257 LOC)
 │   ├── settings.gradle.kts             # rootProject.name = "ForumGo"; includes :core-hub, :site-sxsy, :site-chunman, :app
 │   ├── build.gradle.kts                # AGP 8.7.3, Kotlin 2.0.21, Compose plugin 2.0.21
-│   ├── app/                            # Host application module
+│   ├── gradle.properties               # -Xmx3072m, android.nonTransitiveRClass=true, android.overridePathCheck=true
+│   ├── app/                            # Host application module (6 kt / 2,331 LOC)
 │   │   ├── build.gradle.kts            # compileSdk/targetSdk 35, minSdk 26, hasLocalIcons -> src/defaultIcon/res fallback
 │   │   ├── proguard-rules.pro          # -dontobfuscate + Gson model/snapshot keep rules
 │   │   └── src/
 │   │       ├── defaultIcon/res/        # Vector fallback adaptive launcher icons (ic_launcher.xml, ic_launcher_round.xml)
 │   │       └── main/
-│   │           ├── AndroidManifest.xml # singleTask MainActivity, res/xml/shortcuts.xml, usesCleartextTraffic=true
+│   │           ├── AndroidManifest.xml # singleTask MainActivity, allowBackup=false, configChanges, res/xml/shortcuts.xml, usesCleartextTraffic=true
 │   │           ├── res/xml/shortcuts.xml # Static shortcuts: site_sxsy, site_chunman, hub_search
 │   │           └── java/com/forumhub/nativeapp/
 │   │               ├── HubApplication.kt            # Crash recorder (filesDir/last_crash.txt), AccountVault init, SiteRegistry init, Coil ImageLoaderFactory + AccountScoped*Keyer
-│   │               ├── MainActivity.kt              # Edge-to-edge, highest refresh rate, network recovery callback, LRU SessionSlot (max 8), HubOverlayTheme
+│   │               ├── MainActivity.kt              # Edge-to-edge, highest refresh rate, network recovery callback, LRU SessionSlot (max 8), onPause/onStop snapshot flush, HubOverlayTheme
 │   │               ├── SiteRegistry.kt              # Single list of SiteModule plugins [SxsySiteModule, ChunmanSiteModule]
 │   │               ├── HubShortcuts.kt              # Static/dynamic & pinned desktop shortcut helper
 │   │               └── ui/
 │   │                   ├── HubSearchScreen.kt       # Cross-site online interleaved search (with PaginationBar) + offline local search
 │   │                   └── SiteAccountSwitcherSheet.kt # Site & account switcher, daily sign-in badges, UA/profile editor, sequential sign-in probe
-│   ├── core-hub/                       # Shared isolation & plugin contract library (com.forumhub.core)
+│   ├── core-hub/                       # Shared isolation & plugin contract library (com.forumhub.core, 5 kt / 899 LOC)
+│   │   ├── consumer-rules.pro          # Keeps AccountIdentity, HubVaultState, HubSearchItem
 │   │   └── src/main/java/com/forumhub/core/
 │   │       ├── HubContracts.kt         # HubAppInfo, HubDeepLink, HubSearchItem, HubOnlineSearchSiteOutcome, SiteAccountSummary, SiteModule, HubMediaRouter
 │   │       ├── AccountVault.kt         # hub_accounts_vault_v1 SharedPreferences, AccountIdentity, DailySignInState, storage naming & cascade deletion
 │   │       ├── IsolatedNetworkFactory.kt # Per-account isolated SSLContext/BoringSSL ClientSessionContext
 │   │       ├── UserAgentPresets.kt     # 8 realistic Android Mobile Chrome UA presets + distinct picker
 │   │       └── WebViewProfileBridge.kt # androidx.webkit MULTI_PROFILE isolation + legacy domain-scoped fallback
-│   ├── site-sxsy/                      # 尚香书苑 plugin module (com.sxsy.nativeapp, 31 Kotlin files)
+│   ├── site-sxsy/                      # 尚香书苑 plugin module (com.sxsy.nativeapp, 31 kt / 24,073 LOC)
 │   │   └── src/main/java/com/sxsy/nativeapp/
 │   │       ├── SxsyApp.kt              # SxsyContainer (per-account DI) + SxsyApp multi-container host
-│   │       ├── SxsySiteModule.kt       # SiteModule impl + 5-tab SxsyNavRoot + 16 NavHost routes
-│   │       ├── core/                   # AppConfig, CookieStore, HistoryStore, SettingsStore, ShieldCoordinator, SxsyHttpClient, TabStateSnapshotStore
-│   │       ├── data/                   # Models, SxsyHtmlParser (~2353L), SxsyRepository (~1956L+)
-│   │       └── ui/                     # components (CommonComponents, ReplyComposerSheet, SectionTabComponents, WebViewScreen), screens (14 screens), state/MainTabViewModel, theme (AdaptiveLayout, Theme)
-│   └── site-chunman/                   # 春满四合院 plugin module (com.chunman.nativeapp, 30 Kotlin files)
+│   │       ├── SxsySiteModule.kt       # SiteModule impl + 5-tab SxsyNavRoot (adaptive NavigationBar/Rail) + 18 NavHost routes
+│   │       ├── core/                   # AppConfig, CookieStore, HistoryStore (539L), SettingsStore, ShieldCoordinator, SxsyHttpClient, TabStateSnapshotStore
+│   │       ├── data/                   # Models (679L), SxsyHtmlParser (2353L), SxsyRepository (2051L)
+│   │       └── ui/                     # components (4 files: CommonComponents, ReplyComposerSheet, SectionTabComponents, WebViewScreen), screens (12 files; ThreadDetailScreen 3526L, NativeExtrasScreens 1606L, TagScreen 1040L), state/MainTabViewModel (1146L), theme (AdaptiveLayout, Theme)
+│   └── site-chunman/                   # 春满四合院 plugin module (com.chunman.nativeapp, 30 kt / 21,954 LOC)
 │       └── src/main/java/com/chunman/nativeapp/
 │           ├── ChunmanApp.kt           # ChunmanContainer (per-account DI) + ChunmanApp multi-container host
-│           ├── ChunmanSiteModule.kt    # SiteModule impl + 5-tab ChunmanNavRoot + 13 NavHost routes
-│           ├── core/                   # AppConfig, CookieStore, ForumHttpClient, HistoryStore, SettingsStore, ShieldCoordinator, TabStateSnapshotStore
-│           ├── data/                   # Models, DiscuzHtmlParser (~1966L+), ForumRepository (~1183L+)
-│           └── ui/                     # components (CommonComponents, SectionTabComponents, TnCodeCaptchaDialog, WebViewScreen), screens (12 screens), state/MainTabViewModel, theme (AdaptiveLayout, Theme)
-├── sxsy-native/                        # Standalone 尚香书苑 app (com.sxsy.nativeapp, v1.2.0, 31 kt files)
-└── chunman-native/                     # Standalone 春满四合院 app (com.chunman.nativeapp, v1.0.0, 30 kt files)
+│           ├── ChunmanSiteModule.kt    # SiteModule impl + 5-tab ChunmanNavRoot (adaptive NavigationBar/Rail) + 13 NavHost routes
+│           ├── core/                   # AppConfig, CookieStore, ForumHttpClient, HistoryStore (417L), SettingsStore, ShieldCoordinator, TabStateSnapshotStore
+│           ├── data/                   # Models (591L), DiscuzHtmlParser (2061L), ForumRepository (1254L)
+│           └── ui/                     # components (4 files: CommonComponents, SectionTabComponents, TnCodeCaptchaDialog, WebViewScreen), screens (11 files; ThreadDetailScreen 3205L, NativeExtrasScreens 2643L), state/MainTabViewModel (1503L), theme (AdaptiveLayout, Theme)
+├── sxsy-native/                        # Standalone 尚香书苑 app (com.sxsy.nativeapp, v1.2.0 / vc 4, 31 kt / 22,446 LOC)
+└── chunman-native/                     # Standalone 春满四合院 app (com.chunman.nativeapp, v1.0.0 / vc 1, 30 kt / 19,807 LOC)
 ```
 
 ---
@@ -75,6 +77,7 @@ d:\D-code\sxsy等手机版\
 - Maintains an LRU `LinkedHashMap<String, SessionSlot>` keyed by `"$siteId::$accountId"` (`MAX_LIVE_SESSIONS = 8`).
 - Each `SessionSlot` is a `ViewModelStoreOwner` holding an isolated `ViewModelStore` and `savedNavState: Bundle?`, combined with `rememberSaveableStateHolder().SaveableStateProvider(currentSessionKey)` so switching sites/accounts restores exact back stack, tabs, and scroll offsets.
 - Deep links (`HubDeepLink`: `OpenThread`, `OpenCollection`, `OpenBoard`, `OpenSignIn`) are queued per session key and consumed inside each site's `NavRoot`.
+- `onPause` flushes all initialized tab snapshots asynchronously (`blocking = false`); `onStop` flushes synchronously (`blocking = true`).
 - Requests highest display refresh rate on create/resume/focus/config change (`requestHighestRefreshRate`).
 
 ### 2.4 Cross-Site Search (`HubSearchScreen`) & Shortcuts (`HubShortcuts`)
@@ -88,10 +91,10 @@ d:\D-code\sxsy等手机版\
 
 ### 3.1 `:site-sxsy` (尚香书苑)
 - **Domains**: Primary `https://sxsy33.com`, Backup `https://sxsy31.com` (automatic GET failover when `customBaseUrl` is blank).
-- **Auth & Shield**: `_auth` cookie indicates login; `SxsyHttpClient` detects Cloudflare (`cf-mitigated`, 403/429/503/52x, short HTML challenge) via `ShieldDetector` and routes to `cloudflare` WebView route.
-- **Themes**: 8 `AppThemeMode` palettes (`system`, `ocean`, `emerald`, `lavender`, `rose`, `sunset`, `sepia`, `night`).
+- **Auth & Shield**: `_auth` cookie indicates login; `main` gates access behind `LoginGateView` (with `CookieImportDialog`) when `!isLoggedIn`; `SxsyHttpClient` detects Cloudflare (`cf-mitigated`, 403/429/503/52x, short HTML challenge) via `ShieldDetector` and routes to `cloudflare` WebView route.
+- **Themes & Adaptive UI**: 8 `AppThemeMode` palettes (`system`, `ocean`, `emerald`, `lavender`, `rose`, `sunset`, `sepia`, `night`); adaptive `NavigationBar` / `NavigationRail` via `rememberAdaptiveWindowInfo`.
 - **5 Main Tabs**: `HOME` (首页), `BOARDS` (版块), `COLLECTION` (淘帖), `FEED` (动态), `PROFILE` (我的).
-- **NavHost Routes**:
+- **NavHost Routes (18 total)**:
   - `main`
   - `board/{fid}?name={name}`
   - `collection/{ctid}?name={name}`
@@ -112,9 +115,9 @@ d:\D-code\sxsy等手机版\
 - **Anti-Hijack & Shield**: Adds `nowtime` header on forum GETs and verifies response `check-key == md5(nowtime + SECURITY_KEY)` when `securityCheckEnabled` is on (`HijackDetectedException`); detects Cloudflare/WAF shield (`ShieldChallengeException`) and routes to `shield_verify`.
 - **APIs**: Hybrid `/app/vue/api.php` (home feed, personal lists, recommend feedback) + Discuz HTML (`DiscuzHtmlParser`: boards, threads, circles, follows, user space, favorites, notices, PMs, tags, search).
 - **Captcha**: Native slider captcha (`TnCodeCaptchaDialog`) via `fetchTnCodeSpriteBytes()` & `verifyTnCode()` for PM/protected actions.
-- **Themes**: 4 `AppThemeMode` palettes (`system`, `light`, `dark`, `sepia`).
+- **Themes & Adaptive UI**: 4 `AppThemeMode` palettes (`system`, `light`, `dark`, `sepia`); allows browsing `main` without mandatory login gate (uses `login_verify` route on demand) and adapts `NavigationBar` / `NavigationRail` via `rememberAdaptiveWindowInfo`.
 - **5 Main Tabs**: `HOME` (首页), `BOARDS` (板块), `CIRCLE` (圈子), `FOLLOW` (关注), `PROFILE` (我的).
-- **NavHost Routes**:
+- **NavHost Routes (13 total)**:
   - `main`
   - `board/{fid}?name={name}`
   - `thread/{tid}?pid={pid}`
@@ -137,8 +140,9 @@ d:\D-code\sxsy等手机版\
 | `fd0d221` | 2026-12-27 | `feat(hub): add multi-module forum-hub shell with isolated multi-account, daily sign-in badges, shortcuts, and cross-site search` — Created `forum-hub/` (`:app`, `:core-hub`, `:site-sxsy`, `:site-chunman`; 105 files, ~47.5k LOC). |
 | `9517cca` | 2026-12-27 | `feat(forum-hub): sync history stores, tag screens, extra features and search pagination across both sites` — Added `LocalTagRecord` / tag favorite & reading-anchor sync in both `HistoryStore`s, upgraded `TagScreen` & `NativeExtrasScreens`, synchronized `SectionTabComponents`, and added pagination to `HubSearchScreen` / site search (28 files, +3536 / -842). |
 | `eb5f8a6`, `6b58f97`, `c0cd339` | 2026-12-27 | Iterative launcher icon updates for `forum-hub`. |
-| *(staged uncommitted)* | 2026-12-27/28 | Untracked personal launcher PNGs via `.gitignore`, added `forum-hub/app/src/defaultIcon/res/mipmap-anydpi-v26/ic_launcher*.xml`, and updated `forum-hub/app/build.gradle.kts` (`hasLocalIcons` fallback). |
+| `7a5e185` | 2026-12-28 | `chore(auto-sync): nightly learn & sync 2026-12-28 00:37` — Added `.agents/skills/forum-go-architecture/`, untracked personal launcher PNGs via `.gitignore`, added `forum-hub/app/src/defaultIcon/res/mipmap-anydpi-v26/ic_launcher*.xml`, and wired `hasLocalIcons` fallback in `forum-hub/app/build.gradle.kts` (16 files, +252). |
 
 ### Notable Maintenance Observations
+- Working tree baseline at audit time (`2026-12-29`): `main` synced with `origin/main` at `7a5e185`; no new Kotlin feature commits since `9517cca`.
 - `forum-hub/site-sxsy` and `forum-hub/site-chunman` have diverged ahead of standalone `sxsy-native` and `chunman-native` since commit `9517cca` (tag history/anchors, search pagination, multi-account containerization). Treat `forum-hub/` as the canonical source of truth.
-- `forum-hub/app/proguard-rules.pro` and module `proguard-rules.pro` currently keep `LocalHistoryRecord` and `LocalCollectionHistoryRecord` explicitly; `LocalTagRecord` (added in `9517cca`) currently relies on `-dontobfuscate` — if R8 obfuscation is ever turned on, add `-keep class com.*.nativeapp.core.LocalTagRecord { *; }`.
+- `forum-hub/app/proguard-rules.pro` and module `proguard-rules.pro` currently keep `LocalHistoryRecord` and `LocalCollectionHistoryRecord` explicitly (`core-hub/consumer-rules.pro` keeps `AccountIdentity`, `HubVaultState`, `HubSearchItem`); `LocalTagRecord` (added in `9517cca`) currently relies on `-dontobfuscate` — if R8 obfuscation is ever turned on, add `-keep class com.*.nativeapp.core.LocalTagRecord { *; }`.
