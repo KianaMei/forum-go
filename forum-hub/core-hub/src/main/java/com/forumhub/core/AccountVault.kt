@@ -107,11 +107,16 @@ class AccountVault(private val appContext: Context) {
         val raw = prefs.getString(KEY_VAULT_JSON, null) ?: return HubVaultState()
         val parsed = runCatching { gson.fromJson(raw, HubVaultState::class.java) }.getOrNull()
             ?: return HubVaultState()
-        // Normalize profile names in case older schema omitted them
         val fixedAccounts = parsed.accountsBySite.mapValues { (siteId, list) ->
             list.map { acc ->
-                val expectedProfile = WebViewProfileBridge.profileNameFor(siteId, acc.accountId)
-                if (acc.webViewProfileName.isBlank()) acc.copy(webViewProfileName = expectedProfile) else acc
+                acc.copy(
+                    webViewProfileName = acc.webViewProfileName.orEmpty().ifBlank {
+                        WebViewProfileBridge.profileNameFor(siteId, acc.accountId)
+                    },
+                    lastSignedDate = acc.lastSignedDate.orEmpty(),
+                    signInCheckedDate = acc.signInCheckedDate.orEmpty(),
+                    signInHint = acc.signInHint.orEmpty()
+                )
             }
         }
         return parsed.copy(accountsBySite = fixedAccounts)
