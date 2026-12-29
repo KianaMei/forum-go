@@ -44,6 +44,7 @@ Before modifying networking, storage, WebView, Coil, or ViewModel code in `forum
 - Never persist `mobile` or `*_mobile` Discuz template cookies in `CookieStore`.
 - Capture the account container inside `MainTabViewModel` at construction time so background coroutines never write into another account after a switch.
 - Probe multiple accounts' sign-in status strictly sequentially (`SiteAccountSwitcherSheet.refreshAllLoggedInSignIn`), never concurrently on the same site.
+- Check `:app`'s `HubSearchScreen.kt` before changing `com.chunman.nativeapp.ui.components.PaginationBar` in `:site-chunman` (`:app` currently imports it directly).
 - Keep `android.overridePathCheck=true` in `forum-hub/gradle.properties` (required for Windows non-ASCII path `sxsy等手机版`), and check `filesDir/last_crash.txt` on-device when diagnosing unexpected crashes.
 
 ### 3. Build & KernelSU Root Silent Install Runbook

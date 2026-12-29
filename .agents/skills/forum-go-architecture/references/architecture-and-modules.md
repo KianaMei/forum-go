@@ -81,7 +81,7 @@ d:\D-code\sxsy等手机版\
 - Requests highest display refresh rate on create/resume/focus/config change (`requestHighestRefreshRate`).
 
 ### 2.4 Cross-Site Search (`HubSearchScreen`) & Shortcuts (`HubShortcuts`)
-- **Mode 0 (跨站在线聚合)**: Parallel `async` calls to `SiteModule.searchOnline(query, page)` across selected sites, interleaves results across sites, deduplicates by `HubSearchItem.stableKey`, and supports explicit pagination (`PaginationBar`) plus load-more.
+- **Mode 0 (跨站在线聚合)**: Parallel `async` calls to `SiteModule.searchOnline(query, page)` across selected sites, interleaves results across sites, deduplicates by `HubSearchItem.stableKey`, and supports explicit pagination (`PaginationBar`, currently imported directly from `com.chunman.nativeapp.ui.components` in `:site-chunman`) plus load-more.
 - **Mode 1 (本地离线秒搜)**: Runs on `Dispatchers.IO` over `SiteModule.searchLocal(query, includeAllAccounts)` searching local browsing history, purchase history, collections, and cached snapshots.
 - **Shortcuts**: Static XML shortcuts (`res/xml/shortcuts.xml`) cover `site_sxsy`, `site_chunman`, and `hub_search`; `HubShortcuts.refreshDynamicShortcuts` only publishes sites outside `{"sxsy", "chunman"}` to avoid launcher duplicates. Also supports `pinSiteShortcut`.
 
@@ -141,8 +141,10 @@ d:\D-code\sxsy等手机版\
 | `9517cca` | 2026-12-27 | `feat(forum-hub): sync history stores, tag screens, extra features and search pagination across both sites` — Added `LocalTagRecord` / tag favorite & reading-anchor sync in both `HistoryStore`s, upgraded `TagScreen` & `NativeExtrasScreens`, synchronized `SectionTabComponents`, and added pagination to `HubSearchScreen` / site search (28 files, +3536 / -842). |
 | `eb5f8a6`, `6b58f97`, `c0cd339` | 2026-12-27 | Iterative launcher icon updates for `forum-hub`. |
 | `7a5e185` | 2026-12-28 | `chore(auto-sync): nightly learn & sync 2026-12-28 00:37` — Added `.agents/skills/forum-go-architecture/`, untracked personal launcher PNGs via `.gitignore`, added `forum-hub/app/src/defaultIcon/res/mipmap-anydpi-v26/ic_launcher*.xml`, and wired `hasLocalIcons` fallback in `forum-hub/app/build.gradle.kts` (16 files, +252). |
+| `57cb6d1` | 2026-12-29 | `chore(auto-sync): nightly learn & sync 2026-12-29 00:39` — Refreshed `.agents/skills/forum-go-architecture/SKILL.md` and `references/architecture-and-modules.md` with verified LOC/module counts, crash recorder, adaptive layouts, and ProGuard keep audit (2 files, +36 / -31). |
 
 ### Notable Maintenance Observations
-- Working tree baseline at audit time (`2026-12-29`): `main` synced with `origin/main` at `7a5e185`; no new Kotlin feature commits since `9517cca`.
+- Working tree baseline at audit time (`2026-12-30`): `main` synced with `origin/main` at `57cb6d1`; no new Kotlin feature commits since `9517cca`.
 - `forum-hub/site-sxsy` and `forum-hub/site-chunman` have diverged ahead of standalone `sxsy-native` and `chunman-native` since commit `9517cca` (tag history/anchors, search pagination, multi-account containerization). Treat `forum-hub/` as the canonical source of truth.
-- `forum-hub/app/proguard-rules.pro` and module `proguard-rules.pro` currently keep `LocalHistoryRecord` and `LocalCollectionHistoryRecord` explicitly (`core-hub/consumer-rules.pro` keeps `AccountIdentity`, `HubVaultState`, `HubSearchItem`); `LocalTagRecord` (added in `9517cca`) currently relies on `-dontobfuscate` — if R8 obfuscation is ever turned on, add `-keep class com.*.nativeapp.core.LocalTagRecord { *; }`.
+- Cross-module UI coupling: `forum-hub/app/src/main/java/com/forumhub/nativeapp/ui/HubSearchScreen.kt` imports `PaginationBar` directly from `:site-chunman` (`com.chunman.nativeapp.ui.components.PaginationBar`). Refactoring/renaming it in `:site-chunman` will break `:app` unless extracted into `:core-hub` or `:app`.
+- ProGuard / R8 keep status: `forum-hub/app/proguard-rules.pro` and `site-sxsy/proguard-rules.pro` declare `-dontobfuscate`, whereas `site-chunman/proguard-rules.pro` relies on `:app`'s `-dontobfuscate`; `LocalHistoryRecord` and `LocalCollectionHistoryRecord` are kept explicitly (`core-hub/consumer-rules.pro` keeps `AccountIdentity`, `HubVaultState`, `HubSearchItem`), while `LocalTagRecord` (added in `9517cca`) currently relies on `-dontobfuscate` — if R8 obfuscation is ever turned on, add `-keep class com.*.nativeapp.core.LocalTagRecord { *; }`.
