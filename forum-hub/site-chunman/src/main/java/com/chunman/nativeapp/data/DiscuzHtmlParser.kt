@@ -1512,18 +1512,18 @@ object DiscuzHtmlParser {
 
     fun parseSignInDetail(html: String, baseUrl: String): SignInDetail {
         val doc = Jsoup.parse(html, baseUrl)
-        val header = doc.selectFirst(".k_misign_header")
-        val avatar = header?.selectFirst("img")?.attr("src")
+        val header = checkNotNull(doc.selectFirst(".k_misign_header")) { "未获取到签到详情" }
+        val avatar = header.selectFirst("img")?.attr("src")
             ?.let { AppConfig.resolveUrl(baseUrl, it) }.orEmpty()
-        val username = header?.children()
-            ?.firstOrNull { !it.hasClass("info") && it.selectFirst("img") == null && it.text().isNotBlank() }
+        val username = header.children()
+            .firstOrNull { !it.hasClass("info") && it.selectFirst("img") == null && it.text().isNotBlank() }
             ?.text()?.trim().orEmpty()
 
         var recentReward = ""
         var signLevel = ""
         var streakDays = ""
         var totalDays = ""
-        for (item in header?.select(".info .item").orEmpty()) {
+        for (item in header.select(".info .item")) {
             val divs = item.children().map { it.text().trim() }.filter { it.isNotEmpty() }
             val label = divs.getOrNull(0).orEmpty()
             val value = divs.getOrNull(1).orEmpty()
@@ -1535,8 +1535,18 @@ object DiscuzHtmlParser {
             }
         }
 
-        val isSigned = doc.selectFirst("a.btn_visited") != null ||
-            doc.selectFirst(".k_misign_header ~ a")?.text()?.contains("已签到") == true
+        val signButtons = doc.select(".k_misign_header ~ a, .k_misign_header a, .k_misign_header + * a")
+        val actionLabel = Regex("(?:立即|马上|我要|点击|去|今日|今天|一键)?签到[!！]?")
+        val statuses = signButtons.mapNotNull { button ->
+            val label = button.text().replace(" ", "")
+            when {
+                label.contains("已签到") || label.contains("已经签到") || label.contains("签到成功") -> true
+                actionLabel.matches(label) || button.attr("href").contains("operation=qiandao") -> button.hasClass("btn_visited")
+                else -> null
+            }
+        }
+        check(statuses.isNotEmpty()) { "未获取到签到状态" }
+        val isSigned = true in statuses
 
         var todayUsers = ""
         var yesterdayUsers = ""
@@ -1551,7 +1561,6 @@ object DiscuzHtmlParser {
             }
         }
 
-        val formHash = extractId(FORMHASH_REGEX, html)
         return SignInDetail(
             username = username,
             avatar = avatar,
@@ -1562,8 +1571,7 @@ object DiscuzHtmlParser {
             totalDays = totalDays.ifBlank { "0天" },
             todayTotalUsers = todayUsers,
             yesterdayTotalUsers = yesterdayUsers,
-            recordHighUsers = recordHigh,
-            formHash = formHash
+            recordHighUsers = recordHigh
         )
     }
 

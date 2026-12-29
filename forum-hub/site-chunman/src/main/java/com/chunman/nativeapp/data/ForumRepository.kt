@@ -797,21 +797,11 @@ class ForumRepository(
             }
         }
 
-    suspend fun fetchSignInDetail(): SignInDetail = withContext(Dispatchers.IO) {
-        val base = baseUrl()
-        val html = executeGet("$base${AppConfig.PATH_SIGN}")
-        DiscuzHtmlParser.parseSignInDetail(html, base)
-    }
+    fun signInPageUrl(): String = ensureMobileParam("${baseUrl()}${AppConfig.PATH_SIGN}")
 
-    suspend fun performDailySignIn(formHash: String): ActionResult = withContext(Dispatchers.IO) {
-        val base = baseUrl()
-        val url = "$base/plugin.php?id=k_misign:sign&operation=qiandao&format=text&formhash=$formHash"
-        runCatching {
-            val raw = executeGet(url)
-            val msg = extractAjaxMessage(raw)
-            val ok = raw.contains("已签到") || raw.contains("签到成功") || raw.contains("恭喜") || msg.contains("成功")
-            ActionResult(ok, msg.ifBlank { if (ok) "签到成功" else "签到请求已完成，请刷新状态" })
-        }.getOrElse { ActionResult(false, it.message ?: "签到失败") }
+    suspend fun fetchSignInDetail(): SignInDetail = withContext(Dispatchers.IO) {
+        val html = executeGet(signInPageUrl())
+        DiscuzHtmlParser.parseSignInDetail(html, baseUrl())
     }
 
     suspend fun fetchNotices(view: String = "mypost"): List<NoticeItem> = withContext(Dispatchers.IO) {

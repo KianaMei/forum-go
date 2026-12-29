@@ -482,8 +482,7 @@ data class SignInDetail(
     val totalDays: String,
     val todayTotalUsers: String,
     val yesterdayTotalUsers: String,
-    val recordHighUsers: String,
-    val formHash: String
+    val recordHighUsers: String
 )
 
 @Immutable
