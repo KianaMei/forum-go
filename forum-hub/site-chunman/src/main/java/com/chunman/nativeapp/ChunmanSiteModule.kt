@@ -556,6 +556,11 @@ private fun ChunmanNavRoot(
     fun navigateToShieldVerify(url: String = "", reason: String = "") {
         val currentRoute = navController.currentBackStackEntry?.destination?.route.orEmpty()
         if (currentRoute.startsWith("shield_verify") || currentRoute.startsWith("login_verify")) return
+        if (currentRoute == "signin") {
+            val requested = Uri.parse(url)
+            val signIn = Uri.parse(container.repository.signInPageUrl())
+            if (requested.path == signIn.path && requested.getQueryParameter("id") == signIn.getQueryParameter("id")) return
+        }
         val targetUrl = url.ifBlank {
             "${container.settingsStore.activeBaseUrl()}${AppConfig.PATH_FORUMLIST}&mobile=2"
         }
@@ -1082,13 +1087,13 @@ private fun ChunmanNavRoot(
 
         composable("signin") {
             SignInScreen(
+                container = container,
                 onBack = { navController.popBackStack() },
                 onSignedIn = {
                     val key = PERSONAL_TAB_KEYS.getOrElse(tabVm.profileSubTabIdx) { "thread" }
                     tabVm.loadProfile(typeKey = key, isRefresh = true, forceProfile = true)
                 },
-                onOpenSettings = { navController.navigate("settings") },
-                onOpenShieldVerify = { url -> navigateToShieldVerify(url) }
+                onOpenSettings = { navController.navigate("settings") }
             )
         }
 

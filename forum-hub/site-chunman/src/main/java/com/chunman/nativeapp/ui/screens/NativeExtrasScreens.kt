@@ -33,8 +33,10 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -94,7 +96,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +106,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.chunman.nativeapp.ChunmanApp
+import com.chunman.nativeapp.ChunmanContainer
 import com.chunman.nativeapp.core.HistoryStore
 import com.chunman.nativeapp.core.LocalTagRecord
 import com.chunman.nativeapp.data.FollowUserItem
@@ -125,6 +127,7 @@ import com.chunman.nativeapp.ui.components.LoadingView
 import com.chunman.nativeapp.ui.components.PaginationBar
 import com.chunman.nativeapp.ui.components.SectionTabSpec
 import com.chunman.nativeapp.ui.components.SegmentedSectionTabBar
+import com.chunman.nativeapp.ui.components.SignInWebPanel
 import com.chunman.nativeapp.ui.components.StatItem
 import com.chunman.nativeapp.ui.components.StateErrorView
 import com.chunman.nativeapp.ui.components.ThreadSummaryCard
@@ -132,179 +135,130 @@ import com.chunman.nativeapp.ui.components.TnCodeCaptchaDialog
 import com.chunman.nativeapp.ui.components.UserAvatar
 import com.chunman.nativeapp.ui.state.MainTabViewModel
 import com.chunman.nativeapp.ui.theme.rememberAdaptiveWindowInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SignInScreen(
+    container: ChunmanContainer,
     onBack: () -> Unit,
     onSignedIn: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenShieldVerify: (url: String) -> Unit = {}
+    onOpenSettings: () -> Unit
 ) {
-    val context = LocalContext.current
-    val container = remember { ChunmanApp.instance }
     val repo = container.repository
-    val scope = rememberCoroutineScope()
-    val shieldVerifiedTick by container.shieldCoordinator.verifiedTick.collectAsState()
-    val initialShieldTick = remember { shieldVerifiedTick }
+    val line by container.settingsStore.selectedLine.collectAsState()
+    val customBaseUrl by container.settingsStore.customBaseUrl.collectAsState()
+    val pageUrl = remember(container, line, customBaseUrl) { repo.signInPageUrl() }
+    var detail by remember(container, pageUrl) { mutableStateOf<SignInDetail?>(null) }
+    var loading by remember(container, pageUrl) { mutableStateOf(true) }
+    var failed by remember(container, pageUrl) { mutableStateOf(false) }
+    var refreshCount by remember(container, pageUrl) { mutableIntStateOf(0) }
 
-    var detail by remember { mutableStateOf<SignInDetail?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var signing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<Throwable?>(null) }
-
-    fun load() {
-        scope.launch {
+    val checkStatus: () -> Unit = {
+        if (!loading) {
             loading = true
-            error = null
-            runCatching { repo.fetchSignInDetail() }
-                .onSuccess {
-                    detail = it
-                    val hint = if (it.streakDays.isNotBlank() && it.streakDays != "0") "连签${it.streakDays}天" else ""
-                    container.syncSignInStatus(it.isSigned, hint)
-                    if (it.username.isNotBlank()) {
-                        container.syncProfileMeta(it.username, "", it.avatar)
-                    }
-                }
-                .onFailure { if (detail == null) error = it }
-            loading = false
+            refreshCount++
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(container, pageUrl, refreshCount) {
+        val manualRefresh = refreshCount > 0
+        val wasSigned = detail?.isSigned == true
+        val fresh = try {
+            if (manualRefresh && !wasSigned) container.cookieStore.pullFromWebView(pageUrl)
+            repo.fetchSignInDetail()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        loading = false
+        failed = fresh == null
+        if (fresh == null) return@LaunchedEffect
 
-    LaunchedEffect(shieldVerifiedTick) {
-        if (shieldVerifiedTick > initialShieldTick && error != null) load()
+        detail = fresh
+        val streak = fresh.streakDays.removeSuffix("天")
+        val hint = if (streak.isNotBlank() && streak != "0") "连签${streak}天" else ""
+        container.syncSignInStatus(fresh.isSigned, hint)
+        if (fresh.username.isNotBlank()) container.syncProfileMeta(fresh.username, "", fresh.avatar)
+        if (manualRefresh && !wasSigned && fresh.isSigned) onSignedIn()
     }
 
+    val data = detail
+    val status = when {
+        loading -> "查询中…"
+        failed -> "暂未确认签到状态"
+        data?.isSigned == true -> "今日已签到"
+        else -> "今日未签到"
+    }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("每日签到", style = MaterialTheme.typography.titleMedium) },
+                title = {
+                    Column {
+                        Text("每日签到", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (failed && !loading) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { load() }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
+                    if (failed) {
+                        TextButton(onClick = onOpenSettings) { Text("设置") }
+                    }
+                    TextButton(enabled = !loading, onClick = checkStatus) {
+                        Text(if (failed) "重试" else "刷新状态")
                     }
                 }
             )
         }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when {
-                loading && detail == null -> LoadingView("正在加载签到状态...")
-                error != null && detail == null -> StateErrorView(
-                    error = error,
-                    onRetry = { load() },
-                    onOpenSettings = onOpenSettings,
-                    onOpenShieldVerify = onOpenShieldVerify
-                )
-                detail != null -> {
-                    val data = detail!!
-                    val heroGradient = Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                            MaterialTheme.colorScheme.surface
+        Box(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
+            if (data == null && !failed) {
+                LoadingView("正在查询签到状态…")
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (data != null) SignInSummary(data)
+                    if (data?.isSigned != true) {
+                        SignInWebPanel(
+                            container = container,
+                            pageUrl = pageUrl,
+                            enabled = !loading,
+                            onCheckStatus = checkStatus,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    )
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(heroGradient)
-                                        .padding(18.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                    }
+                    if (data != null && (data.todayTotalUsers.isNotBlank() || data.yesterdayTotalUsers.isNotBlank() || data.recordHighUsers.isNotBlank())) {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("全站签到概况", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    UserAvatar(
-                                        url = data.avatar,
-                                        name = data.username.ifBlank { "我" },
-                                        size = 64.dp
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    if (data.username.isNotBlank()) {
-                                        Text(
-                                            text = data.username,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                    }
-
-                                    Button(
-                                        enabled = !data.isSigned && !signing && data.formHash.isNotBlank(),
-                                        onClick = {
-                                            signing = true
-                                            scope.launch {
-                                                val res = repo.performDailySignIn(data.formHash)
-                                                signing = false
-                                                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
-                                                load()
-                                                if (res.success) onSignedIn()
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(999.dp),
-                                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp)
-                                    ) {
-                                        if (data.isSigned) {
-                                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("今日已签到")
-                                        } else {
-                                            Text(if (signing) "签到中..." else "立即签到")
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(18.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceEvenly
-                                    ) {
-                                        SignStatCell("最近奖励", data.recentReward)
-                                        SignStatCell("签到等级", data.signLevel)
-                                        SignStatCell("连续签到", "${data.streakDays}天")
-                                        SignStatCell("累计签到", data.totalDays)
-                                    }
-                                }
-                            }
-                        }
-
-                        if (data.todayTotalUsers.isNotBlank() || data.yesterdayTotalUsers.isNotBlank() || data.recordHighUsers.isNotBlank()) {
-                            item {
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text("全站签到概况", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceEvenly
-                                        ) {
-                                            SignStatCell("今日签到人数", data.todayTotalUsers.ifBlank { "-" })
-                                            SignStatCell("昨日签到人数", data.yesterdayTotalUsers.ifBlank { "-" })
-                                            SignStatCell("历史最高", data.recordHighUsers.ifBlank { "-" })
-                                        }
-                                    }
+                                    SignStatCell("今日签到人数", data.todayTotalUsers)
+                                    SignStatCell("昨日签到人数", data.yesterdayTotalUsers)
+                                    SignStatCell("历史最高", data.recordHighUsers)
                                 }
                             }
                         }
@@ -315,11 +269,49 @@ fun SignInScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SignInSummary(data: SignInDetail) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                UserAvatar(url = data.avatar, name = data.username.ifBlank { "我" }, size = 36.dp)
+                Text(
+                    text = data.username.ifBlank { "我" },
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (data.isSigned) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = "今日已签到", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SignStatCell("最近奖励", data.recentReward)
+                SignStatCell("签到等级", data.signLevel)
+                SignStatCell("连续签到", if (data.streakDays.isBlank()) "-" else "${data.streakDays.removeSuffix("天")}天")
+                SignStatCell("累计签到", data.totalDays)
+            }
+        }
+    }
+}
+
 @Composable
 private fun SignStatCell(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = value,
+            text = value.ifBlank { "-" },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
@@ -327,6 +319,8 @@ private fun SignStatCell(label: String, value: String) {
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
