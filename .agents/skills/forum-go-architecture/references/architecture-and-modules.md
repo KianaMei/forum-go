@@ -10,7 +10,7 @@ d:\D-code\sxsy等手机版\
 ├── .agents/skills/forum-go-architecture/
 │   ├── SKILL.md                        # On-demand architecture & runbook skill
 │   └── references/architecture-and-modules.md
-├── forum-hub/                          # Primary multi-module shell (com.forumhub.nativeapp, v2.0.0 / vc 1, 72 kt / 49,257 LOC)
+├── forum-hub/                          # Primary multi-module shell (com.forumhub.nativeapp, v2.0.0 / vc 1, 73 kt / 49,629 LOC + 1 JS asset)
 │   ├── settings.gradle.kts             # rootProject.name = "ForumGo"; includes :core-hub, :site-sxsy, :site-chunman, :app
 │   ├── build.gradle.kts                # AGP 8.7.3, Kotlin 2.0.21, Compose plugin 2.0.21
 │   ├── gradle.properties               # -Xmx3072m, android.nonTransitiveRClass=true, android.overridePathCheck=true
@@ -30,11 +30,11 @@ d:\D-code\sxsy等手机版\
 │   │               └── ui/
 │   │                   ├── HubSearchScreen.kt       # Cross-site online interleaved search (with PaginationBar) + offline local search
 │   │                   └── SiteAccountSwitcherSheet.kt # Site & account switcher, daily sign-in badges, UA/profile editor, sequential sign-in probe
-│   ├── core-hub/                       # Shared isolation & plugin contract library (com.forumhub.core, 5 kt / 899 LOC)
+│   ├── core-hub/                       # Shared isolation & plugin contract library (com.forumhub.core, 5 kt / 904 LOC)
 │   │   ├── consumer-rules.pro          # Keeps AccountIdentity, HubVaultState, HubSearchItem
 │   │   └── src/main/java/com/forumhub/core/
 │   │       ├── HubContracts.kt         # HubAppInfo, HubDeepLink, HubSearchItem, HubOnlineSearchSiteOutcome, SiteAccountSummary, SiteModule, HubMediaRouter
-│   │       ├── AccountVault.kt         # hub_accounts_vault_v1 SharedPreferences, AccountIdentity, DailySignInState, storage naming & cascade deletion
+│   │       ├── AccountVault.kt         # hub_accounts_vault_v1 SharedPreferences, AccountIdentity, DailySignInState, legacy JSON null normalization, storage naming & cascade deletion
 │   │       ├── IsolatedNetworkFactory.kt # Per-account isolated SSLContext/BoringSSL ClientSessionContext
 │   │       ├── UserAgentPresets.kt     # 8 realistic Android Mobile Chrome UA presets + distinct picker
 │   │       └── WebViewProfileBridge.kt # androidx.webkit MULTI_PROFILE isolation + legacy domain-scoped fallback
@@ -45,13 +45,15 @@ d:\D-code\sxsy等手机版\
 │   │       ├── core/                   # AppConfig, CookieStore, HistoryStore (539L), SettingsStore, ShieldCoordinator, SxsyHttpClient, TabStateSnapshotStore
 │   │       ├── data/                   # Models (679L), SxsyHtmlParser (2353L), SxsyRepository (2051L)
 │   │       └── ui/                     # components (4 files: CommonComponents, ReplyComposerSheet, SectionTabComponents, WebViewScreen), screens (12 files; ThreadDetailScreen 3526L, NativeExtrasScreens 1606L, TagScreen 1040L), state/MainTabViewModel (1146L), theme (AdaptiveLayout, Theme)
-│   └── site-chunman/                   # 春满四合院 plugin module (com.chunman.nativeapp, 30 kt / 21,954 LOC)
-│       └── src/main/java/com/chunman/nativeapp/
-│           ├── ChunmanApp.kt           # ChunmanContainer (per-account DI) + ChunmanApp multi-container host
-│           ├── ChunmanSiteModule.kt    # SiteModule impl + 5-tab ChunmanNavRoot (adaptive NavigationBar/Rail) + 13 NavHost routes
-│           ├── core/                   # AppConfig, CookieStore, ForumHttpClient, HistoryStore (417L), SettingsStore, ShieldCoordinator, TabStateSnapshotStore
-│           ├── data/                   # Models (591L), DiscuzHtmlParser (2061L), ForumRepository (1254L)
-│           └── ui/                     # components (4 files: CommonComponents, SectionTabComponents, TnCodeCaptchaDialog, WebViewScreen), screens (11 files; ThreadDetailScreen 3205L, NativeExtrasScreens 2643L), state/MainTabViewModel (1503L), theme (AdaptiveLayout, Theme)
+│   └── site-chunman/                   # 春满四合院 plugin module (com.chunman.nativeapp, 31 kt / 22,321 LOC + 1 JS asset)
+│       └── src/main/
+│           ├── assets/chunman_sign_panel.js # Injected DOM inspector/focuser & safe submit helper for inline sign-in verification (112L)
+│           └── java/com/chunman/nativeapp/
+│               ├── ChunmanApp.kt           # ChunmanContainer (per-account DI) + ChunmanApp multi-container host
+│               ├── ChunmanSiteModule.kt    # SiteModule impl + 5-tab ChunmanNavRoot (adaptive NavigationBar/Rail) + 13 NavHost routes
+│               ├── core/                   # AppConfig, CookieStore, ForumHttpClient, HistoryStore (417L), SettingsStore, ShieldCoordinator, TabStateSnapshotStore
+│               ├── data/                   # Models (590L), DiscuzHtmlParser (2069L), ForumRepository (1244L)
+│               └── ui/                     # components (5 files: CommonComponents, SectionTabComponents, SignInWebPanel 371L, TnCodeCaptchaDialog, WebViewScreen), screens (11 files; ThreadDetailScreen 3205L, NativeExtrasScreens 2637L), state/MainTabViewModel (1503L), theme (AdaptiveLayout, Theme)
 ├── sxsy-native/                        # Standalone 尚香书苑 app (com.sxsy.nativeapp, v1.2.0 / vc 4, 31 kt / 22,446 LOC)
 └── chunman-native/                     # Standalone 春满四合院 app (com.chunman.nativeapp, v1.0.0 / vc 1, 30 kt / 19,807 LOC)
 ```
@@ -66,6 +68,7 @@ d:\D-code\sxsy等手机版\
 - Additional accounts get `acc_<8-hex>` IDs and suffixed files (`<base>__<accountId>` and `<stem>__<accountId>.json`), plus a distinct UA preset from `UserAgentPresets` and a dedicated Chromium profile `hub_<siteId>_<accountId>`.
 - `AccountVault.deleteAccount` refuses to delete the sole remaining account on a site; otherwise deletes all isolated SharedPreferences, snapshot JSON + `.tmp`, and the WebView profile directory.
 - Tracks daily sign-in state per account (`lastSignedDate`, `signInCheckedDate`, `signInHint` -> `SIGNED_TODAY` / `NOT_SIGNED_TODAY` / `UNKNOWN`).
+- On load (`AccountVault.loadState`), normalizes `webViewProfileName`, `lastSignedDate`, `signInCheckedDate`, and `signInHint` with `.orEmpty()` so Gson deserialization of legacy vault JSON never injects `null` into Kotlin non-null `String` fields.
 
 ### 2.2 Network, TLS, WebView & Coil Isolation
 - **TLS isolation (`IsolatedNetworkFactory`)**: Every `SxsyHttpClient` / `ForumHttpClient` builds its own `SSLContext` + `ConnectionPool` (`apiPool` + `mediaPool`) so BoringSSL session tickets/PSKs never leak across accounts.
@@ -114,7 +117,9 @@ d:\D-code\sxsy等手机版\
 - **Domains**: International `https://chunman4.com`, Default anti-block `https://chunman-app.uiyrewgf8734g932.com` (automatic GET failover when `customBaseUrl` is blank); update check domains in `AppConfig.UPDATE_DOMAINS`.
 - **Anti-Hijack & Shield**: Adds `nowtime` header on forum GETs and verifies response `check-key == md5(nowtime + SECURITY_KEY)` when `securityCheckEnabled` is on (`HijackDetectedException`); detects Cloudflare/WAF shield (`ShieldChallengeException`) and routes to `shield_verify`.
 - **APIs**: Hybrid `/app/vue/api.php` (home feed, personal lists, recommend feedback) + Discuz HTML (`DiscuzHtmlParser`: boards, threads, circles, follows, user space, favorites, notices, PMs, tags, search).
-- **Captcha**: Native slider captcha (`TnCodeCaptchaDialog`) via `fetchTnCodeSpriteBytes()` & `verifyTnCode()` for PM/protected actions.
+- **Captcha & Native Daily Sign-In**:
+  - Native slider captcha (`TnCodeCaptchaDialog`) via `fetchTnCodeSpriteBytes()` & `verifyTnCode()` for PM/protected actions.
+  - Daily sign-in (`SignInScreen` in `NativeExtrasScreens.kt` + `SignInWebPanel.kt` + `assets/chunman_sign_panel.js`): keeps sign-in summary & site stats native via `ForumRepository.fetchSignInDetail()` (with strict `DiscuzHtmlParser.parseSignInDetail` status verification; direct GET `performDailySignIn` removed) while embedding an account-isolated inline WebView (`SignInWebPanel`) restricted to trusted forum origins and `plugin.php?id=k_misign:sign&mobile=2`. `chunman_sign_panel.js` inspects/focuses Turnstile, reCAPTCHA, hCaptcha, or TnCode widgets in a 150dp compact pane, supports one-tap submit or 460dp full-page expand, and pulls cookies back via `cookieStore.pullFromWebView(pageUrl)` on refresh. `ChunmanSiteModule.navigateToShieldVerify` skips auto-redirecting to `shield_verify` when already on `signin` for the sign-in URL.
 - **Themes & Adaptive UI**: 4 `AppThemeMode` palettes (`system`, `light`, `dark`, `sepia`); allows browsing `main` without mandatory login gate (uses `login_verify` route on demand) and adapts `NavigationBar` / `NavigationRail` via `rememberAdaptiveWindowInfo`.
 - **5 Main Tabs**: `HOME` (首页), `BOARDS` (板块), `CIRCLE` (圈子), `FOLLOW` (关注), `PROFILE` (我的).
 - **NavHost Routes (13 total)**:
@@ -142,9 +147,13 @@ d:\D-code\sxsy等手机版\
 | `eb5f8a6`, `6b58f97`, `c0cd339` | 2026-12-27 | Iterative launcher icon updates for `forum-hub`. |
 | `7a5e185` | 2026-12-28 | `chore(auto-sync): nightly learn & sync 2026-12-28 00:37` — Added `.agents/skills/forum-go-architecture/`, untracked personal launcher PNGs via `.gitignore`, added `forum-hub/app/src/defaultIcon/res/mipmap-anydpi-v26/ic_launcher*.xml`, and wired `hasLocalIcons` fallback in `forum-hub/app/build.gradle.kts` (16 files, +252). |
 | `57cb6d1` | 2026-12-29 | `chore(auto-sync): nightly learn & sync 2026-12-29 00:39` — Refreshed `.agents/skills/forum-go-architecture/SKILL.md` and `references/architecture-and-modules.md` with verified LOC/module counts, crash recorder, adaptive layouts, and ProGuard keep audit (2 files, +36 / -31). |
+| `4340eee` | 2026-12-29 | `fix(core-hub): normalize missing sign-in fields when loading legacy accounts` — Normalized `webViewProfileName`, `lastSignedDate`, `signInCheckedDate`, and `signInHint` with `.orEmpty()` in `AccountVault.loadState()` to guard against Gson `null` values on legacy vault JSON (1 file, +8 / -3). |
+| `0da4286` | 2026-12-29 | `feat(site-chunman): keep daily sign-in native with inline manual verification` — Added `SignInWebPanel.kt` (371L) and `assets/chunman_sign_panel.js` (112L), removed direct HTTP `performDailySignIn` / `SignInDetail.formHash`, tightened `DiscuzHtmlParser.parseSignInDetail`, refactored `SignInScreen` to native summary + inline verification WebView, and suppressed `shield_verify` redirect for `signin` URLs in `ChunmanSiteModule` (7 files, +651 / -172). |
+| `52fcdb1` | 2026-12-30 | `chore(auto-sync): nightly learn & sync 2026-12-30 00:39` — Documented `:app` -> `:site-chunman` `PaginationBar` cross-module import coupling in `SKILL.md` and `references/architecture-and-modules.md` (2 files, +6 / -3). |
+| `6bb3e86` | 2026-12-30 | `Merge branch 'main' of https://github.com/KianaMei/forum-go` — Merged `52fcdb1` with `4340eee` and `0da4286` on `main`. |
 
 ### Notable Maintenance Observations
-- Working tree baseline at audit time (`2026-12-30`): `main` synced with `origin/main` at `57cb6d1`; no new Kotlin feature commits since `9517cca`.
-- `forum-hub/site-sxsy` and `forum-hub/site-chunman` have diverged ahead of standalone `sxsy-native` and `chunman-native` since commit `9517cca` (tag history/anchors, search pagination, multi-account containerization). Treat `forum-hub/` as the canonical source of truth.
+- Working tree baseline at audit time (`2026-12-31`): `main` synced with `origin/main` at `6bb3e86`; latest feature changes are `4340eee` (`AccountVault` legacy JSON normalization) and `0da4286` (`:site-chunman` native sign-in with inline `SignInWebPanel` + `chunman_sign_panel.js`).
+- `forum-hub/site-sxsy` and `forum-hub/site-chunman` have diverged ahead of standalone `sxsy-native` and `chunman-native` since commits `9517cca` and `0da4286` (tag history/anchors, search pagination, multi-account containerization, inline manual verification sign-in). Treat `forum-hub/` as the canonical source of truth.
 - Cross-module UI coupling: `forum-hub/app/src/main/java/com/forumhub/nativeapp/ui/HubSearchScreen.kt` imports `PaginationBar` directly from `:site-chunman` (`com.chunman.nativeapp.ui.components.PaginationBar`). Refactoring/renaming it in `:site-chunman` will break `:app` unless extracted into `:core-hub` or `:app`.
 - ProGuard / R8 keep status: `forum-hub/app/proguard-rules.pro` and `site-sxsy/proguard-rules.pro` declare `-dontobfuscate`, whereas `site-chunman/proguard-rules.pro` relies on `:app`'s `-dontobfuscate`; `LocalHistoryRecord` and `LocalCollectionHistoryRecord` are kept explicitly (`core-hub/consumer-rules.pro` keeps `AccountIdentity`, `HubVaultState`, `HubSearchItem`), while `LocalTagRecord` (added in `9517cca`) currently relies on `-dontobfuscate` — if R8 obfuscation is ever turned on, add `-keep class com.*.nativeapp.core.LocalTagRecord { *; }`.

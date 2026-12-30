@@ -18,14 +18,14 @@ For the full file-by-file inventory, NavHost route tables, subsystem details, an
 
 | Directory | Package / Role | Status |
 | :--- | :--- | :--- |
-| `forum-hub/` | `com.forumhub.nativeapp` (`2.0.0`, `versionCode 1`, multi-module shell, 72 kt / 49.3k LOC) | **Primary target** (default for all changes & installs) |
+| `forum-hub/` | `com.forumhub.nativeapp` (`2.0.0`, `versionCode 1`, multi-module shell, 73 kt / 49.6k LOC + 1 JS asset) | **Primary target** (default for all changes & installs) |
 | `sxsy-native/` | `com.sxsy.nativeapp` (`1.2.0`, `versionCode 4`, standalone 尚香书苑, 31 kt / 22.4k LOC) | Legacy standalone (only modify if user explicitly names it) |
 | `chunman-native/` | `com.chunman.nativeapp` (`1.0.0`, `versionCode 1`, standalone 春满四合院, 30 kt / 19.8k LOC) | Legacy standalone (only modify if user explicitly names it) |
 
 ### `forum-hub/` Modules
-1. `:core-hub` (`com.forumhub.core`, 5 kt / 899 LOC) — Plugin interface `SiteModule`, `AccountVault` / `AccountIdentity`, `IsolatedNetworkFactory`, `UserAgentPresets`, `WebViewProfileBridge`, `HubMediaRouter`, `HubDeepLink`, `HubSearchItem`, `consumer-rules.pro`.
+1. `:core-hub` (`com.forumhub.core`, 5 kt / 904 LOC) — Plugin interface `SiteModule`, `AccountVault` / `AccountIdentity` (with legacy JSON null-field normalization), `IsolatedNetworkFactory`, `UserAgentPresets`, `WebViewProfileBridge`, `HubMediaRouter`, `HubDeepLink`, `HubSearchItem`, `consumer-rules.pro`.
 2. `:site-sxsy` (`com.sxsy.nativeapp`, 31 kt / 24,073 LOC) — 尚香书苑 library module (`SxsySiteModule`, `SxsyApp` / `SxsyContainer`, `SxsyHttpClient`, `SxsyRepository`, `SxsyHtmlParser`, 5 main tabs: 首页 / 版块 / 淘帖 / 动态 / 我的, 12 screen files, 18 NavHost routes).
-3. `:site-chunman` (`com.chunman.nativeapp`, 30 kt / 21,954 LOC) — 春满四合院 library module (`ChunmanSiteModule`, `ChunmanApp` / `ChunmanContainer`, `ForumHttpClient`, `ForumRepository`, `DiscuzHtmlParser`, 5 main tabs: 首页 / 板块 / 圈子 / 关注 / 我的, 11 screen files, 13 NavHost routes).
+3. `:site-chunman` (`com.chunman.nativeapp`, 31 kt / 22,321 LOC + `assets/chunman_sign_panel.js`) — 春满四合院 library module (`ChunmanSiteModule`, `ChunmanApp` / `ChunmanContainer`, `ForumHttpClient`, `ForumRepository`, `DiscuzHtmlParser`, 5 main tabs: 首页 / 板块 / 圈子 / 关注 / 我的, 5 component files incl. `SignInWebPanel`, 11 screen files, 13 NavHost routes).
 4. `:app` (`com.forumhub.nativeapp`, 6 kt / 2,331 LOC) — Host shell (`HubApplication` with `filesDir/last_crash.txt` crash recorder, `MainActivity`, `SiteRegistry`, `HubShortcuts`, `HubSearchScreen`, `SiteAccountSwitcherSheet`).
 
 ## Key Architectural Workflows
@@ -44,6 +44,8 @@ Before modifying networking, storage, WebView, Coil, or ViewModel code in `forum
 - Never persist `mobile` or `*_mobile` Discuz template cookies in `CookieStore`.
 - Capture the account container inside `MainTabViewModel` at construction time so background coroutines never write into another account after a switch.
 - Probe multiple accounts' sign-in status strictly sequentially (`SiteAccountSwitcherSheet.refreshAllLoggedInSignIn`), never concurrently on the same site.
+- Normalize newly added non-null `String` fields on Gson load (e.g., `AccountVault.loadState()` uses `.orEmpty()`) because Gson bypasses Kotlin default values when deserializing older persisted JSON.
+- In `:site-chunman`, keep `SignInWebPanel` bound to the account's `WebViewProfileBridge` profile and keep `ChunmanSiteModule.navigateToShieldVerify` suppressing shield redirects for the `signin` route's sign-in URL.
 - Check `:app`'s `HubSearchScreen.kt` before changing `com.chunman.nativeapp.ui.components.PaginationBar` in `:site-chunman` (`:app` currently imports it directly).
 - Keep `android.overridePathCheck=true` in `forum-hub/gradle.properties` (required for Windows non-ASCII path `sxsy等手机版`), and check `filesDir/last_crash.txt` on-device when diagnosing unexpected crashes.
 
