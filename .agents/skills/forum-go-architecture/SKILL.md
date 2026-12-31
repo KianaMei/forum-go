@@ -46,7 +46,7 @@ Before modifying networking, storage, WebView, Coil, or ViewModel code in `forum
 - Probe multiple accounts' sign-in status strictly sequentially (`SiteAccountSwitcherSheet.refreshAllLoggedInSignIn`), never concurrently on the same site.
 - Normalize newly added non-null `String` fields on Gson load (e.g., `AccountVault.loadState()` uses `.orEmpty()`) because Gson bypasses Kotlin default values when deserializing older persisted JSON.
 - In `:site-chunman`, keep `SignInWebPanel` bound to the account's `WebViewProfileBridge` profile and keep `ChunmanSiteModule.navigateToShieldVerify` suppressing shield redirects for the `signin` route's sign-in URL.
-- Check `:app`'s `HubSearchScreen.kt` before changing `com.chunman.nativeapp.ui.components.PaginationBar` in `:site-chunman` (`:app` currently imports it directly).
+- Check `:app`'s `HubSearchScreen.kt` before changing `com.chunman.nativeapp.ui.components.PaginationBar` in `:site-chunman`, and check `HubShortcuts.kt` before changing `SxsySiteModule.SITE_ID` (`:app` imports both directly outside `SiteRegistry`).
 - Keep `android.overridePathCheck=true` in `forum-hub/gradle.properties` (required for Windows non-ASCII path `sxsy等手机版`), and check `filesDir/last_crash.txt` on-device when diagnosing unexpected crashes.
 
 ### 3. Build & KernelSU Root Silent Install Runbook
