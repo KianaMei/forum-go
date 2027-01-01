@@ -12,7 +12,7 @@ d:\D-code\sxsy等手机版\
 │   └── references/architecture-and-modules.md
 ├── forum-hub/                          # Primary multi-module shell (com.forumhub.nativeapp, v2.0.0 / vc 1, 73 kt / 49,629 LOC + 1 JS asset)
 │   ├── settings.gradle.kts             # rootProject.name = "ForumGo"; includes :core-hub, :site-sxsy, :site-chunman, :app
-│   ├── build.gradle.kts                # AGP 8.7.3, Kotlin 2.0.21, Compose plugin 2.0.21
+│   ├── build.gradle.kts                # AGP 8.7.3, Kotlin 2.0.21, Compose plugin 2.0.21 (Gradle 8.13, Coroutines 1.9.0)
 │   ├── gradle.properties               # -Xmx3072m, android.nonTransitiveRClass=true, android.overridePathCheck=true
 │   ├── app/                            # Host application module (6 kt / 2,331 LOC)
 │   │   ├── build.gradle.kts            # compileSdk/targetSdk 35, minSdk 26, hasLocalIcons -> src/defaultIcon/res fallback
@@ -152,9 +152,11 @@ d:\D-code\sxsy等手机版\
 | `52fcdb1` | 2026-12-30 | `chore(auto-sync): nightly learn & sync 2026-12-30 00:39` — Documented `:app` -> `:site-chunman` `PaginationBar` cross-module import coupling in `SKILL.md` and `references/architecture-and-modules.md` (2 files, +6 / -3). |
 | `6bb3e86` | 2026-12-30 | `Merge branch 'main' of https://github.com/KianaMei/forum-go` — Merged `52fcdb1` with `4340eee` and `0da4286` on `main`. |
 | `79f9348` | 2026-12-31 | `chore(auto-sync): nightly learn & sync 2026-12-31 00:37` — Synced `SKILL.md` and `references/architecture-and-modules.md` with `4340eee` (`AccountVault` legacy normalization) and `0da4286` (`:site-chunman` native sign-in + inline `SignInWebPanel` / `chunman_sign_panel.js`) (2 files, +27 / -16). |
+| `2923feb` | 2027-01-01 | `chore(auto-sync): nightly learn & sync 2027-01-01 00:40` — Audited `main` at `79f9348` and updated `:app` -> `:site-sxsy` `HubShortcuts` cross-module coupling plus `-dontobfuscate` consumer ProGuard export notes (2 files, +8 / -5). |
 
 ### Notable Maintenance Observations
-- Working tree baseline at audit time (`2027-01-01`): `main` synced with `origin/main` at `79f9348` (14 commits total, clean tracked tree); latest feature changes remain `4340eee` (`AccountVault` legacy JSON normalization) and `0da4286` (`:site-chunman` native sign-in with inline `SignInWebPanel` + `chunman_sign_panel.js`).
+- Working tree baseline at audit time (`2027-01-02`): `main` synced with `origin/main` at `2923feb` (15 commits total, clean tracked tree); latest feature changes remain `4340eee` (`AccountVault` legacy JSON normalization) and `0da4286` (`:site-chunman` native sign-in with inline `SignInWebPanel` + `chunman_sign_panel.js`).
+- Test coverage status: `forum-hub/` currently has no `test/` or `androidTest/` source sets; regression verification relies on `:app:assembleRelease` compilation/R8 shrinking plus KernelSU silent-install device checks.
 - `forum-hub/site-sxsy` and `forum-hub/site-chunman` have diverged ahead of standalone `sxsy-native` and `chunman-native` since commits `9517cca` and `0da4286` (tag history/anchors, search pagination, multi-account containerization, inline manual verification sign-in). Treat `forum-hub/` as the canonical source of truth.
 - Cross-module coupling in `:app` outside `SiteRegistry.kt`:
   - `forum-hub/app/src/main/java/com/forumhub/nativeapp/ui/HubSearchScreen.kt` imports `PaginationBar` directly from `:site-chunman` (`com.chunman.nativeapp.ui.components.PaginationBar`). Refactoring/renaming it in `:site-chunman` will break `:app` unless extracted into `:core-hub` or `:app`.
